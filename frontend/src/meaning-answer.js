@@ -4,6 +4,7 @@ export function normalizeKoreanAnswer(value = '') {
     .replace(/\([^)]*\)/g, '')
     .replace(/[0-9]+[.)]?/g, '')
     .replace(/[.,;:!?/\\]+/g, ' ')
+    .replace(/([하되])는(?=\s*$)/, '$1다')
     .replace(/(으로|에서|에게|한테|까지|부터|처럼|보다|의|을|를|이|가|은|는|에|와|과|도)(?=\s|$)/g, '')
     .replace(/[^가-힣a-z]/g, '')
     .replace(/(하는|하다|한다|되는|되다|된다)$/g, '');

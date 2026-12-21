@@ -62,6 +62,7 @@ input,select,textarea{border-radius:12px;color:#263e4e;max-width:100%}.manual in
 .weak-quiz-actions{display:flex;flex-wrap:wrap;gap:10px}
 .weak-quiz-actions button{flex:1 1 auto}
 .quiz-card h2{overflow-wrap:anywhere}
+.quiz-card mark{padding:.05em .16em;border-radius:5px;background:var(--mint);color:var(--ink)}
 .quiz-answered{margin-top:28px}
 .review-coach{margin:0 0 22px}
 .review-coach-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px}
