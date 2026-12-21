@@ -27,6 +27,15 @@ test('invalid context and examples that omit the target are rejected', async () 
   await assert.rejects(generate('learner', word), { status: 502 });
 });
 
+test('quiz generation rejects a previously solved example even when casing or spaces differ', async () => {
+  const previous = 'Please  FOLLOW UP with the client tomorrow.';
+  const generate = createAiExampleGenerator(async (_userId, { input }) => {
+    assert.deepEqual(input.avoidExamples, [previous]);
+    return output;
+  });
+  await assert.rejects(generate('learner', { ...word, avoidExamples: [previous] }), { status: 502 });
+});
+
 test('answer grading and example generation share an account limit', async () => {
   let calls = 0;
   const ai = createSchoolAiClient({

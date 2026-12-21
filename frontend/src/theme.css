@@ -48,6 +48,19 @@ input,select,textarea{border-radius:12px;color:#263e4e;max-width:100%}.manual in
 .weak-quiz-entry{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
 .weak-quiz-entry h2{margin:0 0 4px;font-size:20px}
 .weak-quiz-entry p{margin:0;color:var(--muted);font-size:14px}
+.weak-quiz-dialog form{gap:12px;margin-top:16px}
+.weak-quiz-choices{min-width:0;max-height:min(40dvh,330px);overflow:auto;margin:0;padding:0 4px;border:0}
+.weak-quiz-choices legend{margin:0 0 4px;font-size:14px;font-weight:700}
+.weak-quiz-dialog .weak-quiz-group{grid-template-columns:20px minmax(0,1fr) auto;align-items:center;min-height:42px;padding:6px 8px;margin:6px 0 0;border-radius:8px;background:var(--mint);cursor:pointer}
+.weak-quiz-dialog .weak-quiz-choice{grid-template-columns:20px minmax(0,1fr) auto;align-items:center;min-height:52px;padding:8px 4px;border-bottom:1px solid var(--line);cursor:pointer}
+.weak-quiz-choice span,.weak-quiz-choice small{overflow-wrap:anywhere}
+.weak-quiz-choice span small{display:block;font-weight:400}
+.weak-quiz-choices input[type=checkbox]{width:18px;min-height:0;height:18px;margin:0;padding:0;accent-color:var(--green)}
+.weak-quiz-choice:has(input:disabled){opacity:.65}
+.weak-quiz-selection{margin:0;color:var(--muted);font-size:14px}
+.weak-quiz-dialog .example-status{margin:0}
+.weak-quiz-actions{display:flex;flex-wrap:wrap;gap:10px}
+.weak-quiz-actions button{flex:1 1 auto}
 .quiz-card h2{overflow-wrap:anywhere}
 .quiz-answered{margin-top:28px}
 .review-coach{margin:0 0 22px}

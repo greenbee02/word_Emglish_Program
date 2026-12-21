@@ -1,7 +1,5 @@
 import { escapeHtml } from './layout.js';
-import { bindCoachSpeech } from './coach-speech.js';
-
-const mascotUrl = new URL('./assets/review-coach.webp', import.meta.url).href;
+import { bindCoachSpeech, coachDialogueMarkup } from './coach-speech.js';
 
 export function mountReviewCoach(root, { plan, start, requestAdvice }) {
   const { queue, summary } = plan;
@@ -23,17 +21,7 @@ export function mountReviewCoach(root, { plan, start, requestAdvice }) {
       <p>${queue.length ? `오늘 추천 ${queue.length}개` : plan.availableWords ? '지금 추천할 단어가 없어요.' : '단어를 추가하면 오늘 공부할 분량을 추천해요.'}</p></div>
       ${queue.length ? '<button class="primary" type="button" data-coach-start>추천 단어 학습 시작</button>' : ''}
     </div>
-    <div class="coach-dialogue">
-      <div class="coach-mascot" data-coach-avatar aria-hidden="true">
-        <img src="${mascotUrl}" width="384" height="384" alt="" draggable="false">
-        <span class="coach-mouth"></span>
-      </div>
-      <div class="coach-bubble">
-        <p class="coach-speech" aria-hidden="true"><span data-coach-full-text></span><span data-coach-display></span></p>
-        <span class="coach-announcement" role="status" tabindex="-1" data-coach-announcement></span>
-        <div class="coach-speech-actions"><button type="button" data-coach-skip hidden>전체 보기</button></div>
-      </div>
-    </div>
+    ${coachDialogueMarkup()}
     ${queue.length ? `<ul class="coach-counts" aria-label="추천 학습 순서">${groups.map(({ label, words }) => `<li><span>${label}</span><strong>${words.length}<small>개</small></strong>${words.length ? `<small class="coach-words">${escapeHtml(words.slice(0, 3).map(word => word.english).join(' · '))}${words.length > 3 ? ` 외 ${words.length - 3}개` : ''}</small>` : ''}</li>`).join('')}</ul>
       <p class="coach-reason">${reason}</p>` : ''}
     <p class="coach-history">${recent}${summary.todayQuestions ? ` · 오늘 ${summary.todayQuestions}문제 학습` : ''}</p>

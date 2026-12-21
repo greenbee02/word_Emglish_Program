@@ -46,8 +46,11 @@ async function readJson(req, maxBytes = MAX_BODY_BYTES) {
   }
 }
 
-export function createRequestHandler({ pool, getState, putState, authenticate, gradeAnswer, generateExample, explainReview, allowedOrigins = [] }) {
-  const aiRoutes = new Map([['/api/ai/grade', gradeAnswer], ['/api/ai/example', generateExample], ['/api/ai/coach', explainReview]]);
+export function createRequestHandler({ pool, getState, putState, authenticate, gradeAnswer, generateExample, explainReview, analyzeProgress, allowedOrigins = [] }) {
+  const aiRoutes = new Map([
+    ['/api/ai/grade', gradeAnswer], ['/api/ai/example', generateExample],
+    ['/api/ai/coach', explainReview], ['/api/ai/progress', analyzeProgress],
+  ]);
   return async function handler(req, res) {
     if (!setCors(req, res, allowedOrigins)) return sendJson(res, 403, { error: 'Origin is not allowed' });
     if (req.method === 'OPTIONS') {

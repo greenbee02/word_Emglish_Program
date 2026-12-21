@@ -47,6 +47,20 @@ export function buildProgress(sessions, now = new Date()) {
     weekTotal: week.reduce((sum, d) => sum + d.total, 0), weekDays: week.filter(d => d.total > 0).length, previousWeek };
 }
 
+export function summarizeProgressRange(model, range) {
+  const entries = model.series(range * 2);
+  const summarize = days => days.reduce((summary, day) => ({
+    questions: summary.questions + day.total,
+    correct: summary.correct + day.correct,
+    days: summary.days + Number(day.total > 0),
+  }), { questions: 0, correct: 0, days: 0 });
+  return {
+    range,
+    current: summarize(entries.slice(range)),
+    previous: summarize(entries.slice(0, range)),
+  };
+}
+
 export function calendarMonth(monthKey, progress) {
   const [year, month] = monthKey.split('-').map(Number);
   const start = new Date(year, month - 1, 1, 12), count = new Date(year, month, 0, 12).getDate();
