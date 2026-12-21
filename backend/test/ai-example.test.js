@@ -27,6 +27,13 @@ test('invalid context and examples that omit the target are rejected', async () 
   await assert.rejects(generate('learner', word), { status: 502 });
 });
 
+test('returns the exact Korean highlight when it is inside the translated example', async () => {
+  const create = exampleFocus => createAiExampleGenerator(async () => ({ ...output, exampleFocus }));
+  assert.deepEqual(await create('후속 확인해')('learner', word), { ...output, exampleFocus: '후속 확인해' });
+  assert.deepEqual(await create('해석에 없는 표현')('learner', word), output);
+  assert.deepEqual(await create(output.exampleMeaning)('learner', word), output);
+});
+
 test('quiz generation rejects a previously solved example even when casing or spaces differ', async () => {
   const previous = 'Please  FOLLOW UP with the client tomorrow.';
   const generate = createAiExampleGenerator(async (_userId, { input }) => {

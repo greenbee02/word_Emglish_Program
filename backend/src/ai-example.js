@@ -7,7 +7,8 @@ const INSTRUCTIONS = [
   'avoidExamples가 있으면 그 목록에 있는 문장을 다시 쓰지 않는다.',
   'word의 철자와 어순을 그대로 예문에 넣는다. 자연스러운 문장이 되도록 문장 구조를 선택한다.',
   '고유 인물이나 기업의 실명 대신 일반적인 표현을 사용한다.',
-  '짧은 영어 문장 하나와 그 문장의 자연스러운 한국어 해석을 JSON으로 반환한다. 필드는 example과 exampleMeaning이다.',
+  '짧은 영어 문장 하나와 자연스러운 한국어 해석을 JSON으로 반환한다. 필드는 example, exampleMeaning, exampleFocus다.',
+  'exampleFocus에는 해석 문장에서 word에 해당하는 가장 짧은 표현만 띄어쓰기와 활용형까지 그대로 복사한다. 문장 전체, 마크업, 설명은 넣지 않는다.',
 ].join('\n');
 
 const normalizeExample = example => example.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -28,6 +29,7 @@ export function createAiExampleGenerator(completeJson) {
     const result = await completeJson(userId, { instructions: INSTRUCTIONS, input, signal });
     const example = typeof result?.example === 'string' ? result.example.trim() : '';
     const exampleMeaning = typeof result?.exampleMeaning === 'string' ? result.exampleMeaning.trim() : '';
+    const exampleFocus = typeof result?.exampleFocus === 'string' ? result.exampleFocus.trim() : '';
     const target = word.split(/\s+/).map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
     if (!example || example.length > 400 || /[\r\n]/.test(example) || !new RegExp(`(?<![A-Za-z0-9])${target}(?![A-Za-z0-9])`, 'i').test(example) ||
         !exampleMeaning || exampleMeaning.length > 400 || !/[가-힣]/.test(exampleMeaning)) {
@@ -36,6 +38,8 @@ export function createAiExampleGenerator(completeJson) {
     if (avoidExamples.some(previous => normalizeExample(previous) === normalizeExample(example))) {
       throw aiError(502, '이미 맞힌 예문이 생성됐어요. 다시 시도해 주세요.');
     }
-    return { example, exampleMeaning };
+    const focus = /[가-힣]/.test(exampleFocus) && exampleMeaning.includes(exampleFocus) &&
+      (exampleMeaning !== exampleFocus || !/\s/.test(exampleMeaning));
+    return { example, exampleMeaning, ...(focus ? { exampleFocus } : {}) };
   };
 }

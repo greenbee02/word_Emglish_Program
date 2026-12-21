@@ -149,6 +149,7 @@ export function openWeakQuizDialog(root, { words, generate, start, autoStart = f
           const result = await generate(word, controller.signal);
           if (controller.signal.aborted) return;
           const practice = { example: result?.example, exampleMeaning: result?.exampleMeaning };
+          if (typeof result?.exampleFocus === 'string' && result.exampleFocus.trim()) practice.exampleFocus = result.exampleFocus.trim();
           if (!makeWeakQuizQuestion(word, practice) || typeof practice.exampleMeaning !== 'string' || !practice.exampleMeaning.trim()) {
             throw new Error('퀴즈에 쓸 새 예문을 받지 못했어요.');
           }

@@ -43,7 +43,7 @@ export function solvedQuizExamples(word) {
 
 export function makeWeakQuizQuestion(word, generated = word.weakQuizExample) {
   const examples = solvedQuizExamples(word);
-  for (const entry of [word, generated && { ...word, ...generated }]) {
+  for (const entry of [word, generated && { ...word, ...generated, exampleFocus: generated.exampleFocus }]) {
     if (!entry) continue;
     const question = makeContextQuestion(entry);
     if (question && !examples.includes(exampleKey(question.example))) return question;

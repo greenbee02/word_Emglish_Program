@@ -4,7 +4,7 @@ import { Window } from 'happy-dom';
 import { openExampleDialog } from '../src/example-view.js';
 
 const word = { english: 'follow up', meaning: '후속 확인하다', example: 'We should follow up.', exampleMeaning: '후속 확인해야 해요.' };
-const generated = { example: 'Please follow up with the client tomorrow.', exampleMeaning: '내일 고객에게 후속 확인해 주세요.' };
+const generated = { example: 'Please follow up with the client tomorrow.', exampleMeaning: '내일 고객에게 후속 확인해 주세요.', exampleFocus: '후속 확인해' };
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 test('generation previews the new example and replacement requires a separate save', async () => {

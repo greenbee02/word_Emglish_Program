@@ -61,6 +61,7 @@ export function openExampleDialog(root, { word, generate, save }) {
         throw new Error('예문과 해석을 읽지 못했어요. 다시 만들어 주세요.');
       }
       draft = { example: result.example, exampleMeaning: result.exampleMeaning };
+      if (typeof result.exampleFocus === 'string' && result.exampleFocus.trim()) draft.exampleFocus = result.exampleFocus.trim();
       showExample(preview, draft);
       saveButton.textContent = saved.example ? '이 예문으로 교체' : '예문 저장';
       message.textContent = '예문과 해석이 준비됐어요.';

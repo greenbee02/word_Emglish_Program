@@ -63,7 +63,19 @@ input,select,textarea{border-radius:12px;color:#263e4e;max-width:100%}.manual in
 .weak-quiz-actions button{flex:1 1 auto}
 .quiz-card h2{overflow-wrap:anywhere}
 .quiz-card mark{padding:.05em .16em;border-radius:5px;background:var(--mint);color:var(--ink)}
-.quiz-answered{margin-top:28px}
+.quiz-card:has(.quiz-answered){min-height:0}
+.quiz-answered{display:grid;gap:16px;max-width:640px;margin:0 auto;text-align:left;overflow-wrap:anywhere}
+.quiz-card .quiz-answered p,.quiz-answer-details,.quiz-answer-details dd{margin:0}
+.quiz-answered #quiz-feedback{font-size:18px;font-weight:800}
+.quiz-answer-details{display:grid;gap:8px}
+.quiz-answer-details>div{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:8px}
+.quiz-answer-details dt,.quiz-review-label{color:var(--muted);font-size:13px;font-weight:700}
+.quiz-answer-details dd{display:flex;flex-wrap:wrap;gap:0 8px}
+.quiz-example-review{display:grid;gap:4px;padding:14px 16px;background:var(--cream);border:1px solid var(--line);border-radius:14px}
+.quiz-example-review .quiz-review-sentence{font-size:19px}
+.quiz-example-review .quiz-review-sentence+.quiz-review-label{margin-top:8px}
+.quiz-answered mark{padding:0;background:transparent;color:#5035b5}
+.quiz-answered #quiz-next{justify-self:end}
 .review-coach{margin:0 0 22px}
 .review-coach-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px}
 .review-coach-head h2{margin:0 0 4px;font-size:21px;line-height:1.4}
