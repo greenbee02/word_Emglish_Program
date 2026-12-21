@@ -6,7 +6,7 @@ import { openWeakQuizDialog } from '../src/weak-quiz-view.js';
 const saved = { id: 'confirm', english: 'confirm', meaning: '확인하다', example: 'Please confirm the date.', wrong: 3 };
 const missing = { id: 'arrange', english: 'arrange', meaning: '정리하다', wrong: 3 };
 const unused = { id: 'submit', english: 'submit', meaning: '제출하다', wrong: 3 };
-const practice = { example: 'Please arrange the documents.', exampleMeaning: '서류를 정리해 주세요.' };
+const practice = { example: 'Please arrange the documents.', exampleMeaning: '서류를 정리해 주세요.', exampleFocus: '정리해' };
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 test('선택한 단어에만 생성 요청을 보내고 기존 예문과 함께 퀴즈를 자동으로 시작한다', async () => {

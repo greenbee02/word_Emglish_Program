@@ -17,6 +17,7 @@ import { aiGradeControls, bindAiGrade, requestAiGrade } from './ai-grade.js';
 import { requestSchoolAi } from './ai-client.js';
 import { openExampleDialog } from './example-view.js';
 import { hasQuizMeaning, makeContextQuestion, matchesContextAnswer, retireWeakQuizExample, solvedQuizExamples, weakQuizCandidates, weakQuizName, weakQuizQuestions } from './context-quiz.js';
+import { markedQuizText, renderQuizReview } from './quiz-review.js';
 import { openWeakQuizDialog } from './weak-quiz-view.js';
 import { buildReviewPlan } from './review-coach.js';
 import { mountReviewCoach } from './review-coach-view.js';
@@ -163,7 +164,7 @@ function handleWordAction(event) {
       const latest = state.words[index];
       if (epoch !== accountEpoch || !latest || latest.english !== word.english || latest.meaning !== word.meaning ||
           (latest.example || '') !== previous.example || (latest.exampleMeaning || '') !== previous.exampleMeaning) return false;
-      state.words[index] = { ...latest, ...example, updatedAt: new Date().toISOString() };
+      state.words[index] = { ...latest, exampleFocus: '', ...example, updatedAt: new Date().toISOString() };
       persist();
       return true;
     },
@@ -497,28 +498,23 @@ function quiz() {
   const direction = isWeakQuiz ? weakQuizDirection : 'spelling';
   const isMeaning = direction === 'meaning';
   const inputLabel = isMeaning ? '한글 뜻 입력' : '영어 단어 입력';
-  const sentence = isMeaning
-    ? exampleParts.map((part, index) => index % 2 ? `<mark>${esc(part)}</mark>` : esc(part)).join('')
-    : esc(answer ? example : blank);
+  const sentence = isMeaning ? markedQuizText(exampleParts) : esc(blank);
   const guidance = isMeaning
-    ? answer ? word.exampleMeaning : '강조된 단어의 한글 뜻을 입력하세요.'
+    ? '강조된 단어의 한글 뜻을 입력하세요.'
     : hint || '빈칸에 들어갈 단어를 입력하세요.';
-  const expected = isMeaning ? word.meaning : word.english;
   const last = quizIndex + 1 === quizQueue.length;
   shell(`<div class="study-top"><button class="text-btn" data-route="${isWeakQuiz ? weakQuizOrigin : 'home'}">← 나가기</button>
     <span>${isWeakQuiz ? weakQuizName(direction) : '문장 퀴즈'} ${quizIndex + 1} / ${quizQueue.length}</span></div>
     <div class="study-progress"><i style="width:${((quizIndex + (answer ? 1 : 0)) / quizQueue.length) * 100}%"></i></div>
     <section class="flashcard quiz-card">
-      ${isWeakQuiz && answer?.correct ? '' : `<h2 lang="en">${sentence}</h2>
-      ${guidance ? `<p>${esc(guidance)}</p>` : ''}`}
-      ${answer ? `<div class="quiz-answered"><p id="quiz-feedback" role="status">${answer.correct ? '<b class="correct">정답이에요!</b>' : `<b class="wrong">정답 · ${esc(expected)}</b>`}</p>
-        <button class="primary" id="quiz-next">${last ? '결과 보기' : '다음 문제'}</button></div>`
-      : `<form id="quiz-form"><input id="quiz-answer" lang="${isMeaning ? 'ko' : 'en'}" aria-label="${inputLabel}" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${inputLabel}" required><button class="primary">정답 확인</button></form>`}
+      ${answer ? renderQuizReview(question, answer, last)
+      : `<h2 lang="en">${sentence}</h2><p>${esc(guidance)}</p>
+        <form id="quiz-form"><input id="quiz-answer" lang="${isMeaning ? 'ko' : 'en'}" aria-label="${inputLabel}" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${inputLabel}" required><button class="primary">정답 확인</button></form>`}
     </section>`);
   if (answer) {
     const next = app.querySelector('#quiz-next');
     next.addEventListener('click', () => { quizIndex += 1; quiz(); }, { once: true });
-    next.focus();
+    app.querySelector('#quiz-feedback').focus();
     return;
   }
   const input = app.querySelector('#quiz-answer');
@@ -531,7 +527,7 @@ function quiz() {
     const typed = input.value.trim();
     if (!typed || composing || quizAnswers[quizIndex] || !form.isConnected) return;
     const correct = matchesContextAnswer(typed, word, direction);
-    quizAnswers[quizIndex] = { correct };
+    quizAnswers[quizIndex] = { correct, input: typed };
     state.words = state.words.map(item => item.id === word.id ? {
       ...(isWeakQuiz && correct ? retireWeakQuizExample(item, example) : item),
       correct: (Number(item.correct) || 0) + (correct ? 1 : 0),
