@@ -5,6 +5,7 @@ import { createAuthenticator } from './auth.js';
 import { createAiGrader } from './ai-grade.js';
 import { createAiExampleGenerator } from './ai-example.js';
 import { createAiCoach } from './ai-coach.js';
+import { createAiProgressAnalysis } from './ai-progress.js';
 import { createSchoolAiClient } from './school-ai.js';
 
 const port = Number(process.env.PORT || 3000);
@@ -28,6 +29,7 @@ const server = http.createServer(createRequestHandler({
   gradeAnswer: createAiGrader(completeJson),
   generateExample: createAiExampleGenerator(completeJson),
   explainReview: createAiCoach(completeJson),
+  analyzeProgress: createAiProgressAnalysis(completeJson),
   allowedOrigins,
 }));
 

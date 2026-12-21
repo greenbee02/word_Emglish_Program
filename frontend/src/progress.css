@@ -6,5 +6,18 @@
 .progress-history .weak-history>b{min-width:0;font-size:16px;word-break:normal}
 .progress-history .weak-history>span{grid-column:1/-1;grid-row:2;line-height:1.7;color:var(--muted)}
 .progress-history .weak-history>em{grid-column:2;grid-row:1;white-space:nowrap;font-size:12px}
+.progress-analysis-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.progress-analysis-head h3{margin:0;font-size:18px}
+.progress-analysis-head button,.progress-analysis-review button,.progress-analysis>[data-first-study]{min-height:44px;padding:8px 12px;font-size:14px}
+.progress-analysis .coach-dialogue{grid-template-columns:clamp(54px,8vw,80px) minmax(0,1fr);gap:12px;margin-top:12px}
+.progress-analysis .coach-bubble{background:var(--paper);padding:10px 11px 6px}
+.progress-analysis .coach-speech{margin:0;color:var(--ink);font-size:14px}
+.progress-analysis .coach-speech-actions{min-height:0}
+.progress-analysis .coach-speech-actions button{min-height:36px}
+.progress-analysis .coach-bubble::before{top:21px}
+.progress-analysis .coach-data-note{margin-top:8px;font-size:12px}
+.progress-analysis-review{display:grid;justify-items:start;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid #ded6fa;overflow-wrap:anywhere}
+.progress-analysis-review .coach-data-note{margin:0}
+.progress-analysis>[data-first-study]{margin-top:10px}
 @media(max-width:1200px){.progress-grid{grid-template-columns:minmax(0,1fr)}.calendar-panel{max-width:none}.calendar-day{min-height:54px}.streak-banner{padding:24px;gap:20px}.streak-best{padding-left:18px}}
 @media(max-width:600px){.progress-page .page-head{flex-direction:column;align-items:stretch;gap:14px;margin-bottom:24px}.progress-page .page-head .primary{font-size:14px}.streak-banner{flex-wrap:wrap;gap:16px;padding:22px}.streak-count{min-width:0;flex:1}.streak-count>strong{font-size:44px}.streak-best{order:1}.streak-copy{flex-basis:100%;order:2}.streak-copy h2{font-size:20px}.progress-metrics{gap:12px}.progress-metrics article{padding:18px 14px}.progress-metrics strong{font-size:30px}.progress-panel-head{gap:10px}.progress-panel-head h2{font-size:20px}.progress-panel-head p{font-size:13px}.range-switch{gap:0;padding:3px}.range-switch button{padding:4px 8px}.study-chart{gap:6px}.chart-month{gap:3px}.chart-track{height:130px}.chart-date{font-size:11px}.calendar-week,.calendar-days{gap:4px}.calendar-day{min-height:45px}.calendar-toolbar h3{font-size:17px}.progress-history .history{gap:8px;font-size:13px}.progress-history .history em{font-size:12px}.calendar-detail p{line-height:1.6}.progress-note{line-height:1.7}}

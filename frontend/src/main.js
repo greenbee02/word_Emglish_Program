@@ -16,7 +16,8 @@ import { copyProgress, gradeCopyAnswer } from './copy-answer.js';
 import { aiGradeControls, bindAiGrade, requestAiGrade } from './ai-grade.js';
 import { requestSchoolAi } from './ai-client.js';
 import { openExampleDialog } from './example-view.js';
-import { makeContextQuestion, weakQuizQuestions } from './context-quiz.js';
+import { makeContextQuestion, retireWeakQuizExample, solvedQuizExamples, weakQuizCandidates, weakQuizQuestions } from './context-quiz.js';
+import { openWeakQuizDialog } from './weak-quiz-view.js';
 import { buildReviewPlan } from './review-coach.js';
 import { mountReviewCoach } from './review-coach-view.js';
 
@@ -31,6 +32,7 @@ let sessionResults = [];
 let quizQueue = [];
 let quizIndex = 0;
 let quizAnswers = [];
+let weakQuizOrigin = 'mistakes';
 let sessionKind = 'today';
 let spokenStudyWordId = null;
 let typingQueue = [];
@@ -39,7 +41,8 @@ let typingAnswered = false;
 let typingFeedback = null;
 let cancelAiGrade;
 let cancelCoachAdvice;
-let closeExampleDialog;
+let closeProgressView;
+let closeWordDialog;
 let typingHintLevel = 0;
 let typingStartedAt = 0;
 let typingAttempts = new Map();
@@ -60,8 +63,10 @@ function shell(content) {
   cancelAiGrade = undefined;
   cancelCoachAdvice?.();
   cancelCoachAdvice = undefined;
-  closeExampleDialog?.();
-  closeExampleDialog = undefined;
+  closeProgressView?.();
+  closeProgressView = undefined;
+  closeWordDialog?.();
+  closeWordDialog = undefined;
   const guest = getGuestState();
   renderShell({ app, route, content, user: currentUser, status: getSyncStatus(),
     onRoute: next => { route = next; render(); }, onAccount: handleAccount,
@@ -148,13 +153,10 @@ function handleWordAction(event) {
   if (!currentUser || !API_BASE_URL) return;
   const epoch = accountEpoch;
   const userId = currentUser.id;
-  closeExampleDialog?.();
-  closeExampleDialog = openExampleDialog(app, {
+  closeWordDialog?.();
+  closeWordDialog = openExampleDialog(app, {
     word,
-    generate: (theme, signal) => requestSchoolAi({
-      apiBase: API_BASE_URL, path: '/api/ai/example', getSession: getAuthSession, userId,
-      input: { word: word.english, meaning: word.meaning, theme }, signal,
-    }),
+    generate: (theme, signal) => requestExample(word, userId, theme, signal),
     save: (example, previous) => {
       const index = state.words.findIndex(item => item.id === word.id);
       const latest = state.words[index];
@@ -167,33 +169,67 @@ function handleWordAction(event) {
   });
 }
 
+function requestExample(word, userId, theme, signal, avoidExamples) {
+  return requestSchoolAi({
+    apiBase: API_BASE_URL, path: '/api/ai/example', getSession: getAuthSession, userId,
+    input: { word: word.english, meaning: word.meaning, theme, avoidExamples }, signal,
+  });
+}
+
+function openWeakQuizSetup(words, { autoStart = false } = {}) {
+  if (!words.length) return;
+  const userId = currentUser?.id;
+  const epoch = accountEpoch;
+  const origin = route;
+  const candidates = weakQuizCandidates(words);
+
+  function start(selected) {
+    if (epoch !== accountEpoch || route !== origin || selected.some(({ word }) => !state.words.includes(word))) return false;
+    const prepared = new Map(selected.map(({ word, generated }) => [
+      word.id, generated ? { ...word, weakQuizExample: generated } : word,
+    ]));
+    const questions = weakQuizQuestions([...prepared.values()]);
+    if (!questions.length || questions.length !== selected.length) return false;
+    if (selected.some(({ generated }) => generated)) {
+      state.words = state.words.map(word => prepared.get(word.id) ?? word);
+      persist();
+    }
+    startWeakQuiz(questions, origin);
+    return true;
+  }
+
+  if (autoStart && start(candidates.map(word => ({ word })))) return;
+  closeWordDialog?.();
+  closeWordDialog = openWeakQuizDialog(app, {
+    words: candidates, autoStart, start,
+    generate: userId && API_BASE_URL ? (word, signal) =>
+      requestExample(word, userId, 'toeic', signal, solvedQuizExamples(word).slice(-5)) : undefined,
+  });
+}
+
 function mistakes() {
   const weak = weakWordQueue(state);
   const days = [...new Set(weak.map(word => word.day).filter(Boolean))].sort((a, b) => a - b);
   shell(`<div class="page-head mistake-head"><div><p class="eyebrow">WRONG ANSWER NOTE</p><h1>오답 단어장</h1><p class="sub">아직 해결하지 못한 단어만 모았습니다. 맞힌 횟수가 오답 횟수와 같아지면 자동으로 빠집니다.</p></div><div class="mistake-actions"><button class="secondary" id="mistake-typing" ${weak.length ? '' : 'disabled'}>뜻 타이핑 복습</button><button class="primary" id="mistake-cards" ${weak.length ? '' : 'disabled'}>오답 카드 학습</button></div></div>
     ${weak.length ? `<section class="panel weak-quiz-entry" aria-labelledby="weak-quiz-title">
       <div><h2 id="weak-quiz-title">오답 빈칸 퀴즈</h2><p id="weak-quiz-status" role="status"></p></div>
-      <button class="primary" id="mistake-quiz">퀴즈 시작</button><button class="secondary" id="quiz-example-link" data-route="words" hidden>단어장 열기</button>
+      <button class="primary" id="mistake-quiz">퀴즈 단어 선택</button>
     </section><section class="panel mistake-book"><div class="mistake-toolbar"><strong>전체 ${weak.length}개</strong><select id="mistake-day" aria-label="오답 단원"><option value="">전체 Day</option>${days.map(day => `<option value="${day}">Day ${day}</option>`).join('')}</select><input id="mistake-search" placeholder="단어 또는 뜻 검색"></div><div id="mistake-list"></div></section>` : `<section class="panel empty mistake-empty"><b>현재 오답 단어가 없어요</b><p>학습 중 틀린 단어가 생기면 이곳에 자동으로 모입니다.</p><button class="primary" data-route="home">오늘 학습 시작하기</button></section>`}`);
   app.querySelector('#mistake-cards')?.addEventListener('click', () => openStudySetup('weak'));
   app.querySelector('#mistake-typing')?.addEventListener('click', () => openTypingSetup('weak'));
   if (!weak.length) return;
   const quizButton = app.querySelector('#mistake-quiz');
-  const exampleLink = app.querySelector('#quiz-example-link');
-  let questions = [];
-  quizButton.addEventListener('click', () => startWeakQuiz(questions));
+  let filtered = [];
+  quizButton.addEventListener('click', () => openWeakQuizSetup(filtered));
   const update = () => {
     const query = (app.querySelector('#mistake-search')?.value || '').trim().toLowerCase();
     const day = Number(app.querySelector('#mistake-day')?.value || 0);
-    const filtered = weak.filter(word => (!day || word.day === day) && (!query || `${word.english} ${word.meaning}`.toLowerCase().includes(query)));
+    filtered = weak.filter(word => (!day || word.day === day) && (!query || `${word.english} ${word.meaning}`.toLowerCase().includes(query)));
     app.querySelector('#mistake-list').innerHTML = mistakeList(filtered);
-    questions = weakQuizQuestions(filtered);
-    quizButton.hidden = !questions.length;
-    exampleLink.hidden = Boolean(questions.length) || !filtered.length;
-    app.querySelector('#weak-quiz-status').textContent = questions.length
-      ? `${questions.length}문제 · 자주 틀린 단어의 저장된 예문으로 연습해요.`
-      : filtered.length ? '출제할 예문이 없어요. 단어장에서 해당 단어가 들어간 예문을 저장해 주세요.'
-        : '검색 조건에 맞는 오답 단어가 없어요.';
+    quizButton.disabled = !filtered.length;
+    app.querySelector('#weak-quiz-status').textContent = filtered.length
+      ? `${filtered.length}개 중 연습할 단어를 골라요.`
+      : '검색 조건에 맞는 오답 단어가 없어요.';
     bindMistakeAudio();
   };
   app.querySelector('#mistake-search')?.addEventListener('input', update);
@@ -437,9 +473,10 @@ function finishStudy() {
   saveSession();
 }
 
-function startWeakQuiz(questions) {
+function startWeakQuiz(questions, origin) {
   if (!questions.length) return;
   sessionKind = 'weak-quiz';
+  weakQuizOrigin = origin;
   sessionResults = [];
   quizQueue = questions;
   quizAnswers = [];
@@ -455,12 +492,12 @@ function quiz() {
   const answer = quizAnswers[quizIndex];
   const isWeakQuiz = sessionKind === 'weak-quiz';
   const last = quizIndex + 1 === quizQueue.length;
-  shell(`<div class="study-top"><button class="text-btn" data-route="${isWeakQuiz ? 'mistakes' : 'home'}">← 나가기</button>
+  shell(`<div class="study-top"><button class="text-btn" data-route="${isWeakQuiz ? weakQuizOrigin : 'home'}">← 나가기</button>
     <span>${isWeakQuiz ? '오답 빈칸 퀴즈' : '문장 퀴즈'} ${quizIndex + 1} / ${quizQueue.length}</span></div>
     <div class="study-progress"><i style="width:${((quizIndex + (answer ? 1 : 0)) / quizQueue.length) * 100}%"></i></div>
     <section class="flashcard quiz-card">
-      <h2 lang="en">${esc(answer ? example : blank)}</h2>
-      <p>${esc(hint || '빈칸에 들어갈 단어를 입력하세요.')}</p>
+      ${isWeakQuiz && answer?.correct ? '' : `<h2 lang="en">${esc(answer ? example : blank)}</h2>
+      <p>${esc(hint || '빈칸에 들어갈 단어를 입력하세요.')}</p>`}
       ${answer ? `<div class="quiz-answered"><p id="quiz-feedback" role="status">${answer.correct ? '<b class="correct">정답이에요!</b>' : `<b class="wrong">정답 · ${esc(word.english)}</b>`}</p>
         <button class="primary" id="quiz-next">${last ? '결과 보기' : '다음 문제'}</button></div>`
       : `<form id="quiz-form"><input id="quiz-answer" aria-label="영어 단어 입력" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="영어 단어 입력" required><button class="primary">정답 확인</button></form>`}
@@ -480,7 +517,7 @@ function quiz() {
     const correct = typed === normalizeEnglishAnswer(word.english);
     quizAnswers[quizIndex] = { correct };
     state.words = state.words.map(item => item.id === word.id ? {
-      ...item,
+      ...(isWeakQuiz && correct ? retireWeakQuizExample(item, example) : item),
       correct: (Number(item.correct) || 0) + (correct ? 1 : 0),
       wrong: (Number(item.wrong) || 0) + (correct ? 0 : 1),
       updatedAt: new Date().toISOString(),
@@ -530,9 +567,15 @@ function result() {
 
 function stats() {
   shell('<div id="progress-root"></div>');
-  mountProgressView(app.querySelector('#progress-root'), {
+  const userId = currentUser?.id;
+  closeProgressView = mountProgressView(app.querySelector('#progress-root'), {
     sessions: state.sessions, weak: weakWordQueue(state),
     onStudyWeak: () => openStudySetup('weak'),
+    onQuiz: recommended => openWeakQuizSetup(recommended, { autoStart: true }),
+    onFirstStudy: () => state.words.length ? openTypingSetup('all') : showManual(),
+    requestAnalysis: userId && API_BASE_URL ? (input, signal) => requestSchoolAi({
+      apiBase: API_BASE_URL, path: '/api/ai/progress', getSession: getAuthSession, userId, input, signal,
+    }) : undefined,
   });
 }
 

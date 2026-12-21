@@ -1,7 +1,5 @@
 import { weakWordQueue } from './store.js';
 
-export const WEAK_QUIZ_LIMIT = 10;
-
 export function makeContextQuestion(word) {
   const target = typeof word.english === 'string' ? word.english.trim() : '';
   const example = typeof word.example === 'string' ? word.example.trim() : '';
@@ -14,10 +12,37 @@ export function makeContextQuestion(word) {
   return { word, example, blank, hint };
 }
 
+const exampleKey = example => typeof example === 'string' ? example.trim().toLowerCase().replace(/\s+/g, ' ') : '';
+
+export function solvedQuizExamples(word) {
+  return Array.isArray(word.weakQuizSolvedExamples)
+    ? word.weakQuizSolvedExamples.filter(example => typeof example === 'string')
+    : [];
+}
+
+export function makeWeakQuizQuestion(word, generated = word.weakQuizExample) {
+  const examples = solvedQuizExamples(word);
+  for (const entry of [word, generated && { ...word, ...generated }]) {
+    if (!entry) continue;
+    const question = makeContextQuestion(entry);
+    if (question && !examples.includes(exampleKey(question.example))) return question;
+  }
+  return null;
+}
+
+export function retireWeakQuizExample(word, example) {
+  const solved = exampleKey(example);
+  const updated = { ...word, weakQuizSolvedExamples: [...new Set([...solvedQuizExamples(word), solved])] };
+  if (exampleKey(updated.weakQuizExample?.example) === solved) delete updated.weakQuizExample;
+  return updated;
+}
+
+export function weakQuizCandidates(words) {
+  return weakWordQueue({ words }).sort((a, b) => Number(b.wrong) - Number(a.wrong));
+}
+
 export function weakQuizQuestions(words) {
-  return weakWordQueue({ words })
-    .sort((a, b) => Number(b.wrong) - Number(a.wrong))
-    .map(makeContextQuestion)
-    .filter(Boolean)
-    .slice(0, WEAK_QUIZ_LIMIT);
+  return weakQuizCandidates(words)
+    .map(word => makeWeakQuizQuestion(word))
+    .filter(Boolean);
 }

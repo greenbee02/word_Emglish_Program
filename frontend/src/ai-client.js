@@ -21,7 +21,7 @@ export async function requestSchoolAi({ apiBase, path, getSession, userId, input
   if (!response) throw new Error('AI 서버에 연결하지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요.');
   if (!response.ok) {
     const message = typeof result?.error === 'string' ? result.error : 'AI 서버가 준비되는 중일 수 있어요. 잠시 후 다시 시도해 주세요.';
-    throw new Error(message);
+    throw Object.assign(new Error(message), { status: response.status });
   }
   if (!result || typeof result !== 'object' || Array.isArray(result)) {
     throw new Error('AI 결과를 읽지 못했어요. 잠시 후 다시 시도해 주세요.');

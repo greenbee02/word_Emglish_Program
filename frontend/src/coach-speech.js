@@ -1,3 +1,19 @@
+const mascotUrl = new URL('./assets/review-coach.webp', import.meta.url).href;
+
+export function coachDialogueMarkup() {
+  return `<div class="coach-dialogue">
+    <div class="coach-mascot" data-coach-avatar aria-hidden="true">
+      <img src="${mascotUrl}" width="384" height="384" alt="" draggable="false">
+      <span class="coach-mouth"></span>
+    </div>
+    <div class="coach-bubble">
+      <p class="coach-speech" aria-hidden="true"><span data-coach-full-text></span><span data-coach-display></span></p>
+      <span class="coach-announcement" role="status" tabindex="-1" data-coach-announcement></span>
+      <div class="coach-speech-actions"><button type="button" data-coach-skip hidden>전체 보기</button></div>
+    </div>
+  </div>`;
+}
+
 export function bindCoachSpeech(root) {
   const view = root.ownerDocument.defaultView;
   const avatar = root.querySelector('[data-coach-avatar]');
@@ -28,12 +44,12 @@ export function bindCoachSpeech(root) {
   }
   motion.addEventListener('change', onMotionChange);
 
-  function say(text) {
+  function say(text, { animate = true } = {}) {
     stop();
     delete avatar.dataset.speaking;
     fullText.textContent = text;
     announcement.textContent = text;
-    if (motion.matches || !text) {
+    if (!animate || motion.matches || !text) {
       finish();
       return;
     }
