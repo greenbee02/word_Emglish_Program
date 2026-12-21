@@ -1,6 +1,7 @@
 import { validateState } from './state.js';
 
 const MAX_BODY_BYTES = 20 * 1024 * 1024;
+const MAX_AI_BODY_BYTES = 16 * 1024;
 
 export function parseAllowedOrigins(value = '') {
   return value.split(',').map((item) => item.trim()).filter(Boolean);
@@ -13,7 +14,7 @@ function setCors(req, res, allowedOrigins) {
   if (!allowed) return false;
   res.setHeader('Access-Control-Allow-Origin', origin);
   res.setHeader('Vary', 'Origin');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,PUT,OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,PUT,POST,OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
   return true;
 }
@@ -23,12 +24,13 @@ function sendJson(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-async function readJson(req) {
+async function readJson(req, maxBytes = MAX_BODY_BYTES) {
   const chunks = [];
   let size = 0;
-  for await (const chunk of req) {
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     size += chunk.length;
-    if (size > MAX_BODY_BYTES) {
+    if (size > maxBytes) {
+      req.resume();
       const error = new Error('Request body is too large');
       error.status = 413;
       throw error;
@@ -44,7 +46,8 @@ async function readJson(req) {
   }
 }
 
-export function createRequestHandler({ pool, getState, putState, authenticate, allowedOrigins = [] }) {
+export function createRequestHandler({ pool, getState, putState, authenticate, gradeAnswer, generateExample, explainReview, allowedOrigins = [] }) {
+  const aiRoutes = new Map([['/api/ai/grade', gradeAnswer], ['/api/ai/example', generateExample], ['/api/ai/coach', explainReview]]);
   return async function handler(req, res) {
     if (!setCors(req, res, allowedOrigins)) return sendJson(res, 403, { error: 'Origin is not allowed' });
     if (req.method === 'OPTIONS') {
@@ -57,6 +60,20 @@ export function createRequestHandler({ pool, getState, putState, authenticate, a
       if (req.method === 'GET' && url.pathname === '/health') {
         await pool.query('SELECT 1');
         return sendJson(res, 200, { status: 'ok' });
+      }
+      if (req.method === 'POST' && aiRoutes.has(url.pathname)) {
+        res.setHeader('Cache-Control', 'no-store');
+        if (!authenticate) return sendJson(res, 503, { error: '인증 설정이 필요합니다.' });
+        const user = await authenticate(req);
+        const runAiTask = aiRoutes.get(url.pathname);
+        if (!runAiTask) return sendJson(res, 503, { error: '학교 AI 설정이 아직 준비되지 않았어요.' });
+        const body = await readJson(req, MAX_AI_BODY_BYTES);
+        if (res.destroyed) return;
+        const client = new AbortController();
+        res.once('close', () => client.abort());
+        const result = await runAiTask(user.id, body, client.signal);
+        if (!res.destroyed) return sendJson(res, 200, result);
+        return;
       }
       if (req.method === 'GET' && url.pathname === '/api/state') {
         if (!authenticate) return sendJson(res, 503, { error: '인증 설정이 필요합니다.' });
@@ -77,6 +94,7 @@ export function createRequestHandler({ pool, getState, putState, authenticate, a
       }
       return sendJson(res, 404, { error: 'Not found' });
     } catch (error) {
+      if (res.destroyed) return;
       if (!error.status) console.error('API request failed:', error.code || error.name);
       return sendJson(res, error.status || 500, { error: error.status ? error.message : 'Internal server error' });
     }

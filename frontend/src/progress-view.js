@@ -5,7 +5,16 @@ const number = value => value.toLocaleString('ko-KR');
 const percent = value => value === null ? '—' : `${value}%`;
 const shortDate = key => `${Number(key.slice(5, 7))}/${Number(key.slice(8))}`;
 const fullDate = key => `${Number(key.slice(0, 4))}년 ${Number(key.slice(5, 7))}월 ${Number(key.slice(8))}일`;
-const sessionName = s => s.type === 'weak' ? '오답 복습' : s.type === 'typing' ? s.direction === 'spelling' ? '영단어 타이핑' : s.direction === 'copy-meaning' ? '한글 따라 치기' : '뜻 타이핑' : '단어 학습';
+const sessionName = s => {
+  if (s.type === 'coach') return '복습 코치 추천 학습';
+  if (s.type === 'weak-quiz') return '오답 빈칸 퀴즈';
+  if (s.type === 'weak') return '오답 복습';
+  if (s.type === 'typing') {
+    if (s.direction === 'spelling') return '영단어 타이핑';
+    return s.direction === 'copy-meaning' ? '한글 따라 치기' : '뜻 타이핑';
+  }
+  return '단어 학습';
+};
 
 export function mountProgressView(root, { sessions, weak, onStudyWeak, now = new Date() }) {
   const model = buildProgress(sessions, now);
