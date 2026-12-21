@@ -2,6 +2,10 @@ import http from 'node:http';
 import { createRequestHandler, parseAllowedOrigins } from './app.js';
 import { createPool, getState, initializeDatabase, putState } from './database.js';
 import { createAuthenticator } from './auth.js';
+import { createAiGrader } from './ai-grade.js';
+import { createAiExampleGenerator } from './ai-example.js';
+import { createAiCoach } from './ai-coach.js';
+import { createSchoolAiClient } from './school-ai.js';
 
 const port = Number(process.env.PORT || 3000);
 const authenticate = createAuthenticator({ url: process.env.SUPABASE_URL, publishableKey: process.env.SUPABASE_PUBLISHABLE_KEY });
@@ -10,12 +14,20 @@ if (!allowedOrigins.length) throw new Error('FRONTEND_ORIGIN is required');
 const pool = createPool();
 if (process.env.AUTO_MIGRATE === 'true') await initializeDatabase(pool);
 await pool.query('SELECT user_id FROM public.user_state LIMIT 0');
+const completeJson = createSchoolAiClient({
+  apiUrl: process.env.AI_API_URL,
+  apiKey: process.env.AI_API_KEY,
+  apiKeyHeader: process.env.AI_API_KEY_HEADER?.trim() || undefined,
+});
 
 const server = http.createServer(createRequestHandler({
   pool,
   getState,
   putState,
   authenticate,
+  gradeAnswer: createAiGrader(completeJson),
+  generateExample: createAiExampleGenerator(completeJson),
+  explainReview: createAiCoach(completeJson),
   allowedOrigins,
 }));
 

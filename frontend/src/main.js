@@ -2,7 +2,7 @@ import './style.css';
 import './account.css';
 import './theme.css';
 import './progress.css';
-import { loadState, saveState, syncInitialState, parseBackup, makeWord, classifyRows, gradeWord, todayQueue, weakWordQueue, wordsForDays, configureStore, flushPendingSaves, hasUnsavedChanges, getSyncStatus, getGuestState } from './store.js';
+import { API_BASE_URL, loadState, saveState, syncInitialState, parseBackup, makeWord, classifyRows, gradeWord, todayQueue, weakWordQueue, wordsForDays, configureStore, flushPendingSaves, hasUnsavedChanges, getSyncStatus, getGuestState } from './store.js';
 import { renderShell, updateSyncStatus, renderLoadingPanel, isInitialDataLoading, escapeHtml as esc } from './layout.js';
 import { auth, getAuthSession } from './auth.js';
 import { showAccount, closeAccount } from './account-view.js';
@@ -11,8 +11,14 @@ import { mountProgressView } from './progress-view.js';
 import { importSpreadsheet, importPdf } from './importers.js';
 import { rankEnglishVoices, speakEnglish } from './speech.js';
 import { gradeMeaningAnswer, meaningHint, representativeMeaning } from './meaning-answer.js';
-import { englishHint, gradeEnglishAnswer } from './english-answer.js';
+import { englishHint, gradeEnglishAnswer, normalizeEnglishAnswer } from './english-answer.js';
 import { copyProgress, gradeCopyAnswer } from './copy-answer.js';
+import { aiGradeControls, bindAiGrade, requestAiGrade } from './ai-grade.js';
+import { requestSchoolAi } from './ai-client.js';
+import { openExampleDialog } from './example-view.js';
+import { makeContextQuestion, weakQuizQuestions } from './context-quiz.js';
+import { buildReviewPlan } from './review-coach.js';
+import { mountReviewCoach } from './review-coach-view.js';
 
 let state = loadState();
 let route = 'home';
@@ -24,13 +30,16 @@ let revealed = false;
 let sessionResults = [];
 let quizQueue = [];
 let quizIndex = 0;
-let quizCorrect = 0;
+let quizAnswers = [];
 let sessionKind = 'today';
 let spokenStudyWordId = null;
 let typingQueue = [];
 let typingIndex = 0;
 let typingAnswered = false;
 let typingFeedback = null;
+let cancelAiGrade;
+let cancelCoachAdvice;
+let closeExampleDialog;
 let typingHintLevel = 0;
 let typingStartedAt = 0;
 let typingAttempts = new Map();
@@ -47,6 +56,12 @@ function persist() { saveState(state); }
 function pronounce(text) { return speakEnglish(text, globalThis.speechSynthesis, globalThis.SpeechSynthesisUtterance, { voiceName: state.settings.speechVoice || '', rate: state.settings.speechRate || 0.82 }); }
 
 function shell(content) {
+  cancelAiGrade?.();
+  cancelAiGrade = undefined;
+  cancelCoachAdvice?.();
+  cancelCoachAdvice = undefined;
+  closeExampleDialog?.();
+  closeExampleDialog = undefined;
   const guest = getGuestState();
   renderShell({ app, route, content, user: currentUser, status: getSyncStatus(),
     onRoute: next => { route = next; render(); }, onAccount: handleAccount,
@@ -67,11 +82,20 @@ function home() {
   shell(`<header><div><p class="eyebrow">GOOD TO SEE YOU</p><h1>오늘도 단어를<br><em>기억</em>해 볼까요?</h1><p class="sub">외우는 것보다 중요한 건, 잊기 전에 다시 만나는 것.</p></div><div class="date">${new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' }).format(new Date())}</div></header>
     <section class="hero-card"><div><span class="tag">TODAY'S SESSION</span><h2>${!state.words.length ? '첫 단어를 추가해 보세요' : due.length ? `${due.length}개의 단어가 기다리고 있어요` : '오늘 복습을 모두 마쳤어요'}</h2><p>${!state.words.length ? '직접 입력하거나 파일에서 단어장을 가져올 수 있어요.' : `복습 ${due.filter(w => w.status !== 'new').length}개 · 새 단어 ${due.filter(w => w.status === 'new').length}개`}</p></div><button class="primary" id="start" ${state.words.length && !due.length ? 'disabled' : ''}>${!state.words.length ? '단어 추가하기' : '학습 시작하기'}</button></section>
     <section class="metrics"><article><span>전체 단어</span><strong>${state.words.length}</strong><small>WORDS</small></article><article><span>학습한 단어</span><strong>${learned}</strong><small>LEARNED</small></article><article><span>누적 정답률</span><strong>${accuracy}%</strong><small>ACCURACY</small></article></section>
+    <div id="review-coach"></div>
     <section class="split"><article class="panel"><div class="panel-head"><h3>빠른 시작</h3></div><button class="quick" data-action="typing" ${state.words.length ? '' : 'disabled'}><b>⌨</b><span><strong>타이핑 학습</strong><small>한글 뜻 또는 영어 단어 직접 입력</small></span><i>→</i></button><button class="quick" data-action="weak" ${weak.length ? '' : 'disabled'}><b>↻</b><span><strong>틀린 단어 복습</strong><small>${weak.length ? `${weak.length}개의 약점 단어만 공부` : '현재 복습할 틀린 단어가 없어요'}</small></span><i>→</i></button><button class="quick" data-route="import"><b>↥</b><span><strong>단어장 가져오기</strong><small>Excel, CSV, PDF, 스캔 PDF</small></span><i>→</i></button><button class="quick" data-action="manual"><b>＋</b><span><strong>단어 직접 추가</strong><small>단어와 뜻을 바로 등록</small></span><i>→</i></button></article><article class="quote"><span>“</span><p>Success is the sum of small efforts, repeated day in and day out.</p><small>— ROBERT COLLIER</small></article></section>`);
   app.querySelector('#start')?.addEventListener('click', () => state.words.length ? openStudySetup('today') : showManual());
   app.querySelector('[data-action="weak"]')?.addEventListener('click', () => openStudySetup('weak'));
   app.querySelector('[data-action="typing"]')?.addEventListener('click', () => openTypingSetup('all'));
   app.querySelector('[data-action="manual"]')?.addEventListener('click', showManual);
+  const userId = currentUser?.id;
+  cancelCoachAdvice = mountReviewCoach(app.querySelector('#review-coach'), {
+    plan: buildReviewPlan(state),
+    start: recommended => startStudy(recommended, 'coach'),
+    requestAdvice: userId && API_BASE_URL ? (input, signal) => requestSchoolAi({
+      apiBase: API_BASE_URL, path: '/api/ai/coach', getSession: getAuthSession, userId, input, signal,
+    }) : undefined,
+  });
 }
 
 function showManual() {
@@ -87,7 +111,7 @@ function words(showForm = false) {
   app.querySelector('#add-word').addEventListener('click', () => { app.querySelector('#manual-slot').innerHTML = manualForm(); bindManual(); });
   if (showForm) bindManual();
   app.querySelector('#search').addEventListener('input', (e) => { const q = e.target.value.toLowerCase(); app.querySelector('#word-list').innerHTML = wordList(state.words.filter(w => `${w.english} ${w.meaning}`.toLowerCase().includes(q))); });
-  bindDeletes();
+  app.querySelector('#word-list').addEventListener('click', handleWordAction);
   app.querySelectorAll('[data-undo-import]').forEach(button => button.addEventListener('click', () => {
     const id = button.dataset.undoImport;
     state.words = state.words.filter(word => word.source?.importId !== id);
@@ -98,25 +122,83 @@ function words(showForm = false) {
 
 function manualForm() { return `<form class="panel manual" id="manual"><input name="english" aria-label="영어 단어·숙어" placeholder="영어 단어·숙어" required><input name="meaning" aria-label="한국어 뜻" placeholder="한국어 뜻" required><input name="partOfSpeech" aria-label="품사" placeholder="품사 (선택)"><input name="example" aria-label="예문" placeholder="예문 (선택)"><button class="primary">저장</button></form>`; }
 function bindManual() { app.querySelector('#manual')?.addEventListener('submit', (e) => { e.preventDefault(); const row = Object.fromEntries(new FormData(e.target)); state.words.push(makeWord(row, { type: 'manual', label: '직접 입력' })); pronounce(row.english); persist(); words(); }); }
-function wordList(list) { return list.length ? `<div class="word-table">${list.map(w => `<div><b>${esc(w.english)}</b><span>${esc(w.meaning)}</span><small>${esc([w.day ? `Day ${w.day}` : '', w.partOfSpeech, w.source?.label, w.source?.location].filter(Boolean).join(' · '))}</small><span class="word-actions"><button data-speak="${esc(w.id)}" aria-label="${esc(w.english)} 발음 듣기" title="발음 듣기">🔊</button><button data-delete="${esc(w.id)}" aria-label="삭제" title="삭제">×</button></span></div>`).join('')}</div>` : `<div class="empty"><b>아직 단어가 없어요</b><p>직접 추가하거나 파일에서 가져와 보세요.</p></div>`; }
-function bindDeletes() { app.querySelectorAll('[data-speak]').forEach(btn => btn.addEventListener('click', () => { const word = state.words.find(w => w.id === btn.dataset.speak); if (word) pronounce(word.english); })); app.querySelectorAll('[data-delete]').forEach(btn => btn.addEventListener('click', () => { state.words = state.words.filter(w => w.id !== btn.dataset.delete); persist(); words(); })); }
+function wordList(list) {
+  if (!list.length) return '<div class="empty"><b>아직 단어가 없어요</b><p>직접 추가하거나 파일에서 가져와 보세요.</p></div>';
+  const canGenerate = currentUser && API_BASE_URL;
+  return `<div class="word-table">${list.map(word => `<div>
+    <b>${esc(word.english)}</b><div class="word-meaning"><span>${esc(word.meaning)}</span>
+      ${canGenerate ? `<button type="button" class="word-example-trigger" data-example-word="${esc(word.id)}" aria-label="${esc(word.english)} AI 예문">AI 예문</button>` : ''}</div>
+    <small>${esc([word.day ? `Day ${word.day}` : '', word.partOfSpeech, word.source?.label, word.source?.location].filter(Boolean).join(' · '))}</small>
+    <span class="word-actions"><button data-speak="${esc(word.id)}" aria-label="${esc(word.english)} 발음 듣기" title="발음 듣기">🔊</button><button data-delete="${esc(word.id)}" aria-label="삭제" title="삭제">×</button></span>
+  </div>`).join('')}</div>`;
+}
+
+function handleWordAction(event) {
+  const button = event.target.closest('button');
+  if (!button) return;
+  const { speak, delete: deleteId, exampleWord } = button.dataset;
+  const word = state.words.find(item => item.id === (speak ?? deleteId ?? exampleWord));
+  if (!word) return;
+  if (speak !== undefined) { pronounce(word.english); return; }
+  if (deleteId !== undefined) {
+    state.words = state.words.filter(item => item.id !== word.id);
+    persist(); words();
+    return;
+  }
+  if (!currentUser || !API_BASE_URL) return;
+  const epoch = accountEpoch;
+  const userId = currentUser.id;
+  closeExampleDialog?.();
+  closeExampleDialog = openExampleDialog(app, {
+    word,
+    generate: (theme, signal) => requestSchoolAi({
+      apiBase: API_BASE_URL, path: '/api/ai/example', getSession: getAuthSession, userId,
+      input: { word: word.english, meaning: word.meaning, theme }, signal,
+    }),
+    save: (example, previous) => {
+      const index = state.words.findIndex(item => item.id === word.id);
+      const latest = state.words[index];
+      if (epoch !== accountEpoch || !latest || latest.english !== word.english || latest.meaning !== word.meaning ||
+          (latest.example || '') !== previous.example || (latest.exampleMeaning || '') !== previous.exampleMeaning) return false;
+      state.words[index] = { ...latest, ...example, updatedAt: new Date().toISOString() };
+      persist();
+      return true;
+    },
+  });
+}
 
 function mistakes() {
   const weak = weakWordQueue(state);
   const days = [...new Set(weak.map(word => word.day).filter(Boolean))].sort((a, b) => a - b);
-  shell(`<div class="page-head mistake-head"><div><p class="eyebrow">WRONG ANSWER NOTE</p><h1>오답 단어장</h1><p class="sub">아직 해결하지 못한 단어만 모았습니다. 맞힌 횟수가 오답 횟수와 같아지면 자동으로 빠집니다.</p></div><div class="mistake-actions"><button class="secondary" id="mistake-typing" ${weak.length ? '' : 'disabled'}>뜻 타이핑 복습</button><button class="primary" id="mistake-cards" ${weak.length ? '' : 'disabled'}>오답 카드 학습</button></div></div>${weak.length ? `<section class="panel mistake-book"><div class="mistake-toolbar"><strong>전체 ${weak.length}개</strong><select id="mistake-day"><option value="">전체 Day</option>${days.map(day => `<option value="${day}">Day ${day}</option>`).join('')}</select><input id="mistake-search" placeholder="단어 또는 뜻 검색"></div><div id="mistake-list">${mistakeList(weak)}</div></section>` : `<section class="panel empty mistake-empty"><b>현재 오답 단어가 없어요</b><p>학습 중 틀린 단어가 생기면 이곳에 자동으로 모입니다.</p><button class="primary" data-route="home">오늘 학습 시작하기</button></section>`}`);
+  shell(`<div class="page-head mistake-head"><div><p class="eyebrow">WRONG ANSWER NOTE</p><h1>오답 단어장</h1><p class="sub">아직 해결하지 못한 단어만 모았습니다. 맞힌 횟수가 오답 횟수와 같아지면 자동으로 빠집니다.</p></div><div class="mistake-actions"><button class="secondary" id="mistake-typing" ${weak.length ? '' : 'disabled'}>뜻 타이핑 복습</button><button class="primary" id="mistake-cards" ${weak.length ? '' : 'disabled'}>오답 카드 학습</button></div></div>
+    ${weak.length ? `<section class="panel weak-quiz-entry" aria-labelledby="weak-quiz-title">
+      <div><h2 id="weak-quiz-title">오답 빈칸 퀴즈</h2><p id="weak-quiz-status" role="status"></p></div>
+      <button class="primary" id="mistake-quiz">퀴즈 시작</button><button class="secondary" id="quiz-example-link" data-route="words" hidden>단어장 열기</button>
+    </section><section class="panel mistake-book"><div class="mistake-toolbar"><strong>전체 ${weak.length}개</strong><select id="mistake-day" aria-label="오답 단원"><option value="">전체 Day</option>${days.map(day => `<option value="${day}">Day ${day}</option>`).join('')}</select><input id="mistake-search" placeholder="단어 또는 뜻 검색"></div><div id="mistake-list"></div></section>` : `<section class="panel empty mistake-empty"><b>현재 오답 단어가 없어요</b><p>학습 중 틀린 단어가 생기면 이곳에 자동으로 모입니다.</p><button class="primary" data-route="home">오늘 학습 시작하기</button></section>`}`);
   app.querySelector('#mistake-cards')?.addEventListener('click', () => openStudySetup('weak'));
   app.querySelector('#mistake-typing')?.addEventListener('click', () => openTypingSetup('weak'));
+  if (!weak.length) return;
+  const quizButton = app.querySelector('#mistake-quiz');
+  const exampleLink = app.querySelector('#quiz-example-link');
+  let questions = [];
+  quizButton.addEventListener('click', () => startWeakQuiz(questions));
   const update = () => {
     const query = (app.querySelector('#mistake-search')?.value || '').trim().toLowerCase();
     const day = Number(app.querySelector('#mistake-day')?.value || 0);
     const filtered = weak.filter(word => (!day || word.day === day) && (!query || `${word.english} ${word.meaning}`.toLowerCase().includes(query)));
     app.querySelector('#mistake-list').innerHTML = mistakeList(filtered);
+    questions = weakQuizQuestions(filtered);
+    quizButton.hidden = !questions.length;
+    exampleLink.hidden = Boolean(questions.length) || !filtered.length;
+    app.querySelector('#weak-quiz-status').textContent = questions.length
+      ? `${questions.length}문제 · 자주 틀린 단어의 저장된 예문으로 연습해요.`
+      : filtered.length ? '출제할 예문이 없어요. 단어장에서 해당 단어가 들어간 예문을 저장해 주세요.'
+        : '검색 조건에 맞는 오답 단어가 없어요.';
     bindMistakeAudio();
   };
   app.querySelector('#mistake-search')?.addEventListener('input', update);
   app.querySelector('#mistake-day')?.addEventListener('change', update);
-  bindMistakeAudio();
+  update();
 }
 
 function mistakeList(list) {
@@ -178,7 +260,7 @@ function bindReview() {
   });
 }
 
-function startStudy(customQueue = todayQueue(state), kind = 'today') { queue = customQueue; sessionKind = kind; activeIndex = 0; revealed = false; sessionResults = []; quizQueue = []; quizIndex = 0; quizCorrect = 0; spokenStudyWordId = null; route = 'study'; render(); }
+function startStudy(customQueue = todayQueue(state), kind = 'today') { queue = customQueue; sessionKind = kind; activeIndex = 0; revealed = false; sessionResults = []; quizQueue = []; quizAnswers = []; quizIndex = 0; spokenStudyWordId = null; route = 'study'; render(); }
 function startWeakStudy() { openStudySetup('weak'); }
 
 function availableDays(words = state.words) { return [...new Set(words.map(word => word.day).filter(Boolean))].sort((a, b) => a - b); }
@@ -245,6 +327,7 @@ function startTypingStudy({ direction = 'meaning', scope = 'all', days = [], cou
   typingQueue = Number(count) ? prioritized.slice(0, Number(count)) : prioritized;
   if (!typingQueue.length) { alert('선택한 범위에 학습할 단어가 없습니다.'); return; }
   typingDirection = direction; typingPreview = direction === 'copy-meaning' ? [] : typingQueue.filter(word => word.status === 'new');
+  quizQueue = []; quizAnswers = []; quizIndex = 0;
   typingPreviewIndex = 0; typingIndex = 0; typingAnswered = false; typingFeedback = null; typingHintLevel = 0; typingStartedAt = 0; typingAttempts = new Map(); sessionResults = []; sessionKind = 'typing'; spokenStudyWordId = null;
   route = typingPreview.length ? 'typing-preview' : 'typing'; render();
 }
@@ -278,7 +361,16 @@ function typing() {
   const expected = spelling ? word.english : copyMode ? word.meaning : conciseMeaning;
   const distanceNote = spelling && typingFeedback && !typingFeedback.correct && typingFeedback.input ? `<p class="spelling-distance">철자 차이: ${typingFeedback.distance}글자</p>` : '';
   const accuracyNote = copyMode && typingFeedback ? `<p class="copy-accuracy-result">입력 일치도: ${typingFeedback.accuracy}%</p>` : '';
-  const feedback = typingFeedback ? `<div class="typing-feedback ${typingFeedback.correct ? 'correct-box' : 'wrong-box'}"><b>${typingFeedback.correct ? '정확하게 입력했어요!' : copyMode ? '입력한 뜻을 확인해 보세요' : '다른 글자가 있어요'}</b><p>입력: ${esc(typingFeedback.input || '(입력 없음)')}</p><p>정답: ${esc(expected)}</p>${distanceNote}${accuracyNote}${typingFeedback.correct || spelling ? '' : '<button class="secondary" id="accept-answer">내 답도 정답으로 인정</button>'}<button class="primary" id="typing-next">${typingIndex + 1 === typingQueue.length ? '결과 보기' : '다음 단어'}</button><small>${(typingFeedback.responseMs / 1000).toFixed(1)}초${copyMode ? '' : ` · 힌트 ${typingFeedback.hints}단계 사용`}</small></div>` : '';
+  const canReviewWithAi = currentUser && API_BASE_URL && !spelling && typingFeedback?.input && !typingFeedback.correct;
+  const nextLabel = typingIndex + 1 === typingQueue.length ? '결과 보기' : '다음 단어';
+  const feedback = typingFeedback ? `<div class="typing-feedback ${typingFeedback.correct ? 'correct-box' : 'wrong-box'}">
+    <b>${typingFeedback.correct ? '정확하게 입력했어요!' : copyMode ? '입력한 뜻을 확인해 보세요' : '다른 글자가 있어요'}</b>
+    <p>입력: ${esc(typingFeedback.input || '(입력 없음)')}</p><p>정답: ${esc(expected)}</p>
+    ${distanceNote}${accuracyNote}${canReviewWithAi ? aiGradeControls : ''}
+    ${typingFeedback.correct || spelling ? '' : '<button class="secondary" id="accept-answer">내 답도 정답으로 인정</button>'}
+    <button class="primary" id="typing-next">${nextLabel}</button>
+    <small>${(typingFeedback.responseMs / 1000).toFixed(1)}초${copyMode ? '' : ` · 힌트 ${typingFeedback.hints}단계 사용`}</small>
+  </div>` : '';
   const hintValue = spelling ? englishHint(word.english, typingHintLevel) : meaningHint(conciseMeaning, typingHintLevel);
   const hint = typingHintLevel ? `<p class="hint-output">힌트 ${typingHintLevel}: ${esc(hintValue)}</p>` : '';
   const prompt = spelling ? `<div class="meaning-prompt"><h2>${esc(conciseMeaning)}</h2><p>${esc(word.partOfSpeech)}</p></div>` : copyMode ? `<p>${esc(word.partOfSpeech)}</p><div class="study-word"><h1>${esc(word.english)}</h1><button id="speak-typing" class="speak-button" aria-label="발음 다시 듣기">🔊</button></div><div class="copy-target">${esc(word.meaning)}</div>` : `<p>${esc(word.partOfSpeech)}</p><div class="study-word"><h1>${esc(word.english)}</h1><button id="speak-typing" class="speak-button" aria-label="발음 다시 듣기">🔊</button></div>`;
@@ -300,8 +392,22 @@ function typing() {
   app.querySelector('#typing-form')?.addEventListener('submit', event => { event.preventDefault(); submit(app.querySelector('#meaning-input').value.trim()); });
   app.querySelector('#typing-give-up')?.addEventListener('click', () => submit(''));
   app.querySelector('#typing-hint')?.addEventListener('click', () => { typingHintLevel += 1; typing(); });
-  app.querySelector('#accept-answer')?.addEventListener('click', () => finishTypingAttempt(word, true));
-  app.querySelector('#typing-next')?.addEventListener('click', () => finishTypingAttempt(word, typingFeedback.correct));
+  const acceptAnswer = app.querySelector('#accept-answer');
+  const nextButton = app.querySelector('#typing-next');
+  acceptAnswer?.addEventListener('click', () => finishTypingAttempt(word, true));
+  nextButton?.addEventListener('click', () => finishTypingAttempt(word, typingFeedback.correct));
+  if (canReviewWithAi) {
+    const userId = currentUser.id;
+    const input = { word: word.english, meaning: word.meaning, answer: typingFeedback.input };
+    cancelAiGrade = bindAiGrade(app.querySelector('.ai-grade'), {
+      checkAnswer: signal => requestAiGrade({ apiBase: API_BASE_URL, getSession: getAuthSession, userId, input, signal }),
+      onMatch: () => {
+        typingFeedback.correct = true;
+        nextButton.textContent = `정답으로 인정하고 ${nextLabel}`;
+        acceptAnswer.hidden = true;
+      },
+    });
+  }
   const typingInput = app.querySelector('#meaning-input');
   typingInput?.addEventListener('input', () => { if (!copyMode) return; const progress = copyProgress(typingInput.value, word.meaning); app.querySelector('#copy-meter-bar').style.width = `${progress.correct ? 100 : Math.min(90, progress.typed / Math.max(1, progress.total) * 100)}%`; app.querySelector('#copy-meter-text').textContent = progress.correct ? '뜻을 확인했어요 · 확인하면 다음 단어로 넘어가요.' : `${progress.typed}자 입력 · 뜻 하나를 입력한 뒤 확인해 주세요.`; });
   typingInput?.addEventListener('keydown', event => {
@@ -325,30 +431,102 @@ function study() {
   }));
 }
 function finishStudy() {
-  quizQueue = queue.filter(w => w.example && new RegExp(`\\b${w.english.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(w.example));
-  quizIndex = 0; quizCorrect = 0;
+  quizQueue = queue.map(makeContextQuestion).filter(Boolean);
+  quizIndex = 0; quizAnswers = [];
   if (quizQueue.length) { route = 'quiz'; render(); return; }
   saveSession();
 }
-function quiz() {
-  const word = quizQueue[quizIndex];
-  if (!word) { saveSession(); return; }
-  const escaped = word.english.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const blank = word.example.replace(new RegExp(`\\b${escaped}\\b`, 'i'), '________');
-  shell(`<div class="study-top"><button class="text-btn" data-route="home">← 나가기</button><span>문장 퀴즈 ${quizIndex + 1} / ${quizQueue.length}</span></div><div class="study-progress"><i style="width:${(quizIndex / quizQueue.length) * 100}%"></i></div><section class="flashcard quiz-card"><span class="tag">CONTEXT QUIZ</span><h2>${esc(blank)}</h2><p>${esc(word.exampleMeaning || '빈칸에 들어갈 단어를 입력하세요.')}</p><form id="quiz-form"><input id="quiz-answer" autocomplete="off" placeholder="영어 단어 입력" required><button class="primary">정답 확인</button></form><p id="quiz-feedback"></p></section>`);
-  app.querySelector('#quiz-form').addEventListener('submit', e => {
-    e.preventDefault(); const input = app.querySelector('#quiz-answer'); const correct = input.value.trim().toLowerCase() === word.english.toLowerCase();
-    if (correct) quizCorrect += 1;
-    app.querySelector('#quiz-feedback').innerHTML = correct ? '<b class="correct">정답이에요!</b>' : `<b class="wrong">정답: ${esc(word.english)}</b>`;
-    pronounce(word.english);
-    state.words = state.words.map(item => item.id === word.id ? { ...item, correct: item.correct + (correct ? 1 : 0), wrong: item.wrong + (correct ? 0 : 1), updatedAt: new Date().toISOString() } : item);
-    persist();
-    input.disabled = true; const button = e.target.querySelector('button'); button.type = 'button'; button.textContent = '다음 문제';
-    button.addEventListener('click', () => { quizIndex += 1; quiz(); }, { once: true });
-  });
+
+function startWeakQuiz(questions) {
+  if (!questions.length) return;
+  sessionKind = 'weak-quiz';
+  sessionResults = [];
+  quizQueue = questions;
+  quizAnswers = [];
+  quizIndex = 0;
+  route = 'quiz';
+  render();
 }
-function saveSession() { const responseTimes = sessionResults.map(item => item.responseMs).filter(Number.isFinite); const result = { id: crypto.randomUUID(), date: new Date().toISOString(), type: sessionKind, direction: sessionKind === 'typing' ? typingDirection : null, total: sessionResults.length, correct: sessionResults.filter(r => r.correct ?? r.grade === 'good').length, quizTotal: quizQueue.length, quizCorrect, averageResponseMs: responseTimes.length ? Math.round(responseTimes.reduce((sum, value) => sum + value, 0) / responseTimes.length) : null }; state.sessions.push(result); persist(); route = 'result'; render(); }
-function result() { const good = sessionResults.filter(r => r.correct ?? r.grade === 'good').length; const typingTitle = typingDirection === 'spelling' ? '영단어 타이핑 학습을 마쳤어요' : typingDirection === 'copy-meaning' ? '한글 뜻 따라 치기를 마쳤어요' : '뜻 타이핑 학습을 마쳤어요'; const title = sessionKind === 'weak' ? '틀린 단어 복습을 마쳤어요' : sessionKind === 'typing' ? typingTitle : '오늘의 학습을 마쳤어요'; const times = sessionResults.map(item => item.responseMs).filter(Number.isFinite); const average = times.length ? (times.reduce((sum, value) => sum + value, 0) / times.length / 1000).toFixed(1) : null; const accuracies = sessionResults.map(item => item.accuracy).filter(Number.isFinite); const copyAverage = accuracies.length ? Math.round(accuracies.reduce((sum, value) => sum + value, 0) / accuracies.length) : null; shell(`<section class="complete"><span>✓</span><p class="eyebrow">SESSION COMPLETE</p><h1>${title}</h1><p>${sessionResults.length}문제 중 ${good}개를 정확히 입력했습니다.${copyAverage !== null ? `<br>평균 ${typingDirection === 'copy-meaning' ? '입력 일치도' : '입력 정확도'} ${copyAverage}%` : ''}${average ? `<br>평균 응답 시간 ${average}초` : ''}${sessionKind === 'weak' ? `<br>남은 약점 단어 ${weakWordQueue(state).length}개` : ''}${quizQueue.length ? `<br>문장 퀴즈 ${quizQueue.length}개 중 ${quizCorrect}개 정답` : ''}</p><button class="primary" data-route="${sessionKind === 'weak' ? 'stats' : 'home'}">${sessionKind === 'weak' ? '학습 기록 보기' : '오늘로 돌아가기'}</button></section>`); }
+
+function quiz() {
+  const question = quizQueue[quizIndex];
+  if (!question) { saveSession(); return; }
+  const { word, example, blank, hint } = question;
+  const answer = quizAnswers[quizIndex];
+  const isWeakQuiz = sessionKind === 'weak-quiz';
+  const last = quizIndex + 1 === quizQueue.length;
+  shell(`<div class="study-top"><button class="text-btn" data-route="${isWeakQuiz ? 'mistakes' : 'home'}">← 나가기</button>
+    <span>${isWeakQuiz ? '오답 빈칸 퀴즈' : '문장 퀴즈'} ${quizIndex + 1} / ${quizQueue.length}</span></div>
+    <div class="study-progress"><i style="width:${((quizIndex + (answer ? 1 : 0)) / quizQueue.length) * 100}%"></i></div>
+    <section class="flashcard quiz-card">
+      <h2 lang="en">${esc(answer ? example : blank)}</h2>
+      <p>${esc(hint || '빈칸에 들어갈 단어를 입력하세요.')}</p>
+      ${answer ? `<div class="quiz-answered"><p id="quiz-feedback" role="status">${answer.correct ? '<b class="correct">정답이에요!</b>' : `<b class="wrong">정답 · ${esc(word.english)}</b>`}</p>
+        <button class="primary" id="quiz-next">${last ? '결과 보기' : '다음 문제'}</button></div>`
+      : `<form id="quiz-form"><input id="quiz-answer" aria-label="영어 단어 입력" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="영어 단어 입력" required><button class="primary">정답 확인</button></form>`}
+    </section>`);
+  if (answer) {
+    const next = app.querySelector('#quiz-next');
+    next.addEventListener('click', () => { quizIndex += 1; quiz(); }, { once: true });
+    next.focus();
+    return;
+  }
+  const input = app.querySelector('#quiz-answer');
+  const form = app.querySelector('#quiz-form');
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const typed = normalizeEnglishAnswer(input.value);
+    if (!typed || quizAnswers[quizIndex] || !form.isConnected) return;
+    const correct = typed === normalizeEnglishAnswer(word.english);
+    quizAnswers[quizIndex] = { correct };
+    state.words = state.words.map(item => item.id === word.id ? {
+      ...item,
+      correct: (Number(item.correct) || 0) + (correct ? 1 : 0),
+      wrong: (Number(item.wrong) || 0) + (correct ? 0 : 1),
+      updatedAt: new Date().toISOString(),
+    } : item);
+    persist();
+    pronounce(word.english);
+    quiz();
+  });
+  input.focus();
+}
+
+function saveSession() {
+  const responseTimes = sessionResults.map(item => item.responseMs).filter(Number.isFinite);
+  const quizCorrect = quizAnswers.filter(answer => answer.correct).length;
+  const isWeakQuiz = sessionKind === 'weak-quiz';
+  state.sessions.push({
+    id: crypto.randomUUID(), date: new Date().toISOString(), type: sessionKind,
+    direction: sessionKind === 'typing' ? typingDirection : null,
+    total: isWeakQuiz ? quizQueue.length : sessionResults.length,
+    correct: isWeakQuiz ? quizCorrect : sessionResults.filter(item => item.correct ?? item.grade === 'good').length,
+    quizTotal: quizQueue.length, quizCorrect,
+    averageResponseMs: responseTimes.length ? Math.round(responseTimes.reduce((sum, value) => sum + value, 0) / responseTimes.length) : null,
+  });
+  persist(); route = 'result'; render();
+}
+
+function result() {
+  const isWeakQuiz = sessionKind === 'weak-quiz';
+  const isReview = isWeakQuiz || sessionKind === 'weak';
+  const quizCorrect = quizAnswers.filter(answer => answer.correct).length;
+  const total = isWeakQuiz ? quizQueue.length : sessionResults.length;
+  const good = isWeakQuiz ? quizCorrect : sessionResults.filter(item => item.correct ?? item.grade === 'good').length;
+  const typingTitle = { spelling: '영단어 타이핑 학습을 마쳤어요', 'copy-meaning': '한글 뜻 따라 치기를 마쳤어요', meaning: '뜻 타이핑 학습을 마쳤어요' };
+  const titles = { 'weak-quiz': '오답 빈칸 퀴즈를 마쳤어요', weak: '틀린 단어 복습을 마쳤어요', typing: typingTitle[typingDirection], coach: '코치가 추천한 학습을 마쳤어요' };
+  const times = sessionResults.map(item => item.responseMs).filter(Number.isFinite);
+  const average = times.length ? (times.reduce((sum, value) => sum + value, 0) / times.length / 1000).toFixed(1) : null;
+  const accuracies = sessionResults.map(item => item.accuracy).filter(Number.isFinite);
+  const copyAverage = accuracies.length ? Math.round(accuracies.reduce((sum, value) => sum + value, 0) / accuracies.length) : null;
+  shell(`<section class="complete"><span>✓</span><p class="eyebrow">SESSION COMPLETE</p><h1>${titles[sessionKind] || '오늘의 학습을 마쳤어요'}</h1>
+    <p>${total}문제 중 ${good}개를 맞혔어요.
+    ${copyAverage !== null ? `<br>평균 ${typingDirection === 'copy-meaning' ? '입력 일치도' : '입력 정확도'} ${copyAverage}%` : ''}
+    ${average ? `<br>평균 응답 시간 ${average}초` : ''}
+    ${isReview ? `<br>남은 약점 단어 ${weakWordQueue(state).length}개` : ''}
+    ${!isWeakQuiz && quizQueue.length ? `<br>문장 퀴즈 ${quizQueue.length}개 중 ${quizCorrect}개 정답` : ''}</p>
+    <button class="primary" data-route="${isReview || sessionKind === 'coach' ? 'stats' : 'home'}">${isReview || sessionKind === 'coach' ? '학습 기록 보기' : '오늘로 돌아가기'}</button></section>`);
+}
 
 function stats() {
   shell('<div id="progress-root"></div>');
@@ -407,7 +585,7 @@ async function applySession(event, session) {
   activeUserId = id; currentUser = session?.user || null; accountEpoch++;
   configureStore(id, getAuthSession); syncInProgress = null;
   state = loadState(); route = 'home'; pendingRows = []; pendingFile = null;
-  queue = []; sessionResults = []; quizQueue = []; typingQueue = []; typingPreview = [];
+  queue = []; sessionResults = []; quizQueue = []; quizAnswers = []; typingQueue = []; typingPreview = [];
   activeIndex = 0; quizIndex = 0; typingIndex = 0; typingPreviewIndex = 0;
   typingAttempts = new Map(); typingFeedback = null; revealed = false; spokenStudyWordId = null;
   globalThis.speechSynthesis?.cancel(); render();

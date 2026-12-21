@@ -1,5 +1,5 @@
 import { createSyncStore } from './sync.js';
-const API_BASE_URL = String(import.meta.env?.VITE_API_URL || '').replace(/\/$/, '');
+export const API_BASE_URL = String(import.meta.env?.VITE_API_URL || '').replace(/\/$/, '');
 let sessionProvider = async () => null;
 const syncStore = createSyncStore({ storage: globalThis.localStorage, apiBase: API_BASE_URL,
   getSession: () => sessionProvider(), onStatus: (detail) => {
