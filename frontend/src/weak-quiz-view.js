@@ -1,7 +1,7 @@
 import { escapeHtml } from './layout.js';
-import { makeWeakQuizQuestion } from './context-quiz.js';
+import { hasQuizMeaning, makeWeakQuizQuestion } from './context-quiz.js';
 
-export function openWeakQuizDialog(root, { words, generate, start, autoStart = false }) {
+export function openWeakQuizDialog(root, { words, generate, start, autoStart = false, direction = 'meaning' }) {
   const dialog = root.ownerDocument.createElement('dialog');
   const controller = new AbortController();
   const generated = new Map();
@@ -23,6 +23,7 @@ export function openWeakQuizDialog(root, { words, generate, start, autoStart = f
       ? '새 예문이 필요할 때 단어, 뜻, 이미 맞힌 예문을 학교 AI 서비스로 보냅니다.'
       : '저장된 예문으로 바로 연습할 수 있어요. 새 예문을 만들려면 로그인과 AI 연결이 필요해요.'}</p>
     <form>
+      <label>답안 방식<select name="direction"><option value="meaning">한글 뜻 입력</option><option value="spelling">영어 단어 입력</option></select></label>
       <fieldset class="weak-quiz-choices"><legend>출제할 단어</legend>
         ${wordGroups.map(([wrong, groupWords]) => `<div data-quiz-group>
           <label class="weak-quiz-group"><input type="checkbox" name="wrong-count" value="${wrong}">
@@ -43,6 +44,8 @@ export function openWeakQuizDialog(root, { words, generate, start, autoStart = f
     </form>`;
 
   const form = dialog.querySelector('form');
+  const answerDirection = form.elements.direction;
+  answerDirection.value = direction === 'spelling' ? 'spelling' : 'meaning';
   const choices = dialog.querySelector('.weak-quiz-choices');
   const groups = [...choices.querySelectorAll('[data-quiz-group]')].map((group, groupIndex) => {
     const groupWords = wordGroups[groupIndex][1];
@@ -51,6 +54,7 @@ export function openWeakQuizDialog(root, { words, generate, start, autoStart = f
       check: row.querySelector('input'),
       status: row.querySelector('[data-example-status]'),
       hasExample: Boolean(makeWeakQuizQuestion(groupWords[wordIndex])),
+      hasMeaning: hasQuizMeaning(groupWords[wordIndex]),
     }));
     return { check: group.querySelector('[name=wrong-count]'), rows };
   });
@@ -62,16 +66,15 @@ export function openWeakQuizDialog(root, { words, generate, start, autoStart = f
   const message = dialog.querySelector('.example-message');
   const selectedRows = () => rows.filter(({ check }) => check.checked);
   const isReady = ({ word, hasExample }) => hasExample || generated.has(word.id);
+  const hasAnswer = row => answerDirection.value !== 'meaning' || row.hasMeaning;
 
   function refresh() {
-    const selected = selectedRows();
-    const ready = selected.filter(isReady).length;
-    const missing = selected.length - ready;
-    count.textContent = `${selected.length}개 선택${missing ? ` · 새 예문 ${missing}개 필요` : ''}`;
     for (const row of rows) {
       const ready = isReady(row);
-      row.check.disabled = !generate && !ready;
-      row.status.textContent = ready ? '예문 준비됨' : !generate ? '생성할 수 없음' : failures.has(row.word.id) ? '생성 실패' : 'AI 예문 필요';
+      const answerable = hasAnswer(row);
+      row.check.disabled = !answerable || (!generate && !ready);
+      if (row.check.disabled) row.check.checked = false;
+      row.status.textContent = !answerable ? '한글 뜻 필요' : ready ? '예문 준비됨' : !generate ? '생성할 수 없음' : failures.has(row.word.id) ? '생성 실패' : 'AI 예문 필요';
     }
     for (const group of groups) {
       const available = group.rows.filter(({ check }) => !check.disabled);
@@ -80,7 +83,12 @@ export function openWeakQuizDialog(root, { words, generate, start, autoStart = f
       group.check.checked = checked > 0 && checked === available.length;
       group.check.indeterminate = checked > 0 && checked < available.length;
     }
+    const selected = selectedRows();
+    const ready = selected.filter(isReady).length;
+    const missing = selected.length - ready;
+    count.textContent = `${selected.length}개 선택${missing ? ` · 새 예문 ${missing}개 필요` : ''}`;
     choices.disabled = busy;
+    answerDirection.disabled = busy;
     submit.disabled = busy || !selected.length;
     submit.textContent = busy ? '예문 만드는 중…' : selected.some(({ word }) => failures.has(word.id)) ? '다시 시도' : '퀴즈 시작';
     spinner.hidden = !busy;
@@ -95,13 +103,17 @@ export function openWeakQuizDialog(root, { words, generate, start, autoStart = f
   }
 
   function launch(selected) {
-    if (start(selected.map(({ word }) => ({ word, generated: generated.get(word.id) })))) close();
+    if (start(selected.map(({ word }) => ({ word, generated: generated.get(word.id) })), answerDirection.value)) close();
     else message.textContent = '오답 단어장이 바뀌었어요. 창을 닫고 다시 골라 주세요.';
   }
 
   dialog.addEventListener('close', close, { once: true });
   dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
   dialog.querySelector('.dialog-close').addEventListener('click', close);
+  answerDirection.addEventListener('change', () => {
+    message.textContent = '';
+    refresh();
+  });
   choices.addEventListener('change', event => {
     const group = groups.find(({ check }) => check === event.target);
     if (group) {

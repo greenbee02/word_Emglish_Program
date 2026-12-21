@@ -1,4 +1,5 @@
 import { escapeHtml as esc } from './layout.js';
+import { weakQuizName } from './context-quiz.js';
 import { accuracy, buildProgress, calendarMonth, shiftMonth, summarizeProgressRange } from './progress.js';
 import { mountProgressAnalysis } from './progress-analysis-view.js';
 
@@ -8,7 +9,7 @@ const shortDate = key => `${Number(key.slice(5, 7))}/${Number(key.slice(8))}`;
 const fullDate = key => `${Number(key.slice(0, 4))}년 ${Number(key.slice(5, 7))}월 ${Number(key.slice(8))}일`;
 const sessionName = s => {
   if (s.type === 'coach') return '복습 코치 추천 학습';
-  if (s.type === 'weak-quiz') return '오답 빈칸 퀴즈';
+  if (s.type === 'weak-quiz') return weakQuizName(s.direction);
   if (s.type === 'weak') return '오답 복습';
   if (s.type === 'typing') {
     if (s.direction === 'spelling') return '영단어 타이핑';

@@ -11,12 +11,12 @@ import { mountProgressView } from './progress-view.js';
 import { importSpreadsheet, importPdf } from './importers.js';
 import { rankEnglishVoices, speakEnglish } from './speech.js';
 import { gradeMeaningAnswer, meaningHint, representativeMeaning } from './meaning-answer.js';
-import { englishHint, gradeEnglishAnswer, normalizeEnglishAnswer } from './english-answer.js';
+import { englishHint, gradeEnglishAnswer } from './english-answer.js';
 import { copyProgress, gradeCopyAnswer } from './copy-answer.js';
 import { aiGradeControls, bindAiGrade, requestAiGrade } from './ai-grade.js';
 import { requestSchoolAi } from './ai-client.js';
 import { openExampleDialog } from './example-view.js';
-import { makeContextQuestion, retireWeakQuizExample, solvedQuizExamples, weakQuizCandidates, weakQuizQuestions } from './context-quiz.js';
+import { hasQuizMeaning, makeContextQuestion, matchesContextAnswer, retireWeakQuizExample, solvedQuizExamples, weakQuizCandidates, weakQuizName, weakQuizQuestions } from './context-quiz.js';
 import { openWeakQuizDialog } from './weak-quiz-view.js';
 import { buildReviewPlan } from './review-coach.js';
 import { mountReviewCoach } from './review-coach-view.js';
@@ -33,6 +33,7 @@ let quizQueue = [];
 let quizIndex = 0;
 let quizAnswers = [];
 let weakQuizOrigin = 'mistakes';
+let weakQuizDirection = 'meaning';
 let sessionKind = 'today';
 let spokenStudyWordId = null;
 let typingQueue = [];
@@ -183,8 +184,9 @@ function openWeakQuizSetup(words, { autoStart = false } = {}) {
   const origin = route;
   const candidates = weakQuizCandidates(words);
 
-  function start(selected) {
+  function start(selected, direction) {
     if (epoch !== accountEpoch || route !== origin || selected.some(({ word }) => !state.words.includes(word))) return false;
+    if (direction === 'meaning' && selected.some(({ word }) => !hasQuizMeaning(word))) return false;
     const prepared = new Map(selected.map(({ word, generated }) => [
       word.id, generated ? { ...word, weakQuizExample: generated } : word,
     ]));
@@ -194,14 +196,14 @@ function openWeakQuizSetup(words, { autoStart = false } = {}) {
       state.words = state.words.map(word => prepared.get(word.id) ?? word);
       persist();
     }
-    startWeakQuiz(questions, origin);
+    startWeakQuiz(questions, origin, direction);
     return true;
   }
 
-  if (autoStart && start(candidates.map(word => ({ word })))) return;
+  if (autoStart && start(candidates.map(word => ({ word })), weakQuizDirection)) return;
   closeWordDialog?.();
   closeWordDialog = openWeakQuizDialog(app, {
-    words: candidates, autoStart, start,
+    words: candidates, autoStart, start, direction: weakQuizDirection,
     generate: userId && API_BASE_URL ? (word, signal) =>
       requestExample(word, userId, 'toeic', signal, solvedQuizExamples(word).slice(-5)) : undefined,
   });
@@ -473,10 +475,11 @@ function finishStudy() {
   saveSession();
 }
 
-function startWeakQuiz(questions, origin) {
+function startWeakQuiz(questions, origin, direction) {
   if (!questions.length) return;
   sessionKind = 'weak-quiz';
   weakQuizOrigin = origin;
+  weakQuizDirection = direction;
   sessionResults = [];
   quizQueue = questions;
   quizAnswers = [];
@@ -488,19 +491,29 @@ function startWeakQuiz(questions, origin) {
 function quiz() {
   const question = quizQueue[quizIndex];
   if (!question) { saveSession(); return; }
-  const { word, example, blank, hint } = question;
+  const { word, example, exampleParts, blank, hint } = question;
   const answer = quizAnswers[quizIndex];
   const isWeakQuiz = sessionKind === 'weak-quiz';
+  const direction = isWeakQuiz ? weakQuizDirection : 'spelling';
+  const isMeaning = direction === 'meaning';
+  const inputLabel = isMeaning ? '한글 뜻 입력' : '영어 단어 입력';
+  const sentence = isMeaning
+    ? exampleParts.map((part, index) => index % 2 ? `<mark>${esc(part)}</mark>` : esc(part)).join('')
+    : esc(answer ? example : blank);
+  const guidance = isMeaning
+    ? answer ? word.exampleMeaning : '강조된 단어의 한글 뜻을 입력하세요.'
+    : hint || '빈칸에 들어갈 단어를 입력하세요.';
+  const expected = isMeaning ? word.meaning : word.english;
   const last = quizIndex + 1 === quizQueue.length;
   shell(`<div class="study-top"><button class="text-btn" data-route="${isWeakQuiz ? weakQuizOrigin : 'home'}">← 나가기</button>
-    <span>${isWeakQuiz ? '오답 빈칸 퀴즈' : '문장 퀴즈'} ${quizIndex + 1} / ${quizQueue.length}</span></div>
+    <span>${isWeakQuiz ? weakQuizName(direction) : '문장 퀴즈'} ${quizIndex + 1} / ${quizQueue.length}</span></div>
     <div class="study-progress"><i style="width:${((quizIndex + (answer ? 1 : 0)) / quizQueue.length) * 100}%"></i></div>
     <section class="flashcard quiz-card">
-      ${isWeakQuiz && answer?.correct ? '' : `<h2 lang="en">${esc(answer ? example : blank)}</h2>
-      <p>${esc(hint || '빈칸에 들어갈 단어를 입력하세요.')}</p>`}
-      ${answer ? `<div class="quiz-answered"><p id="quiz-feedback" role="status">${answer.correct ? '<b class="correct">정답이에요!</b>' : `<b class="wrong">정답 · ${esc(word.english)}</b>`}</p>
+      ${isWeakQuiz && answer?.correct ? '' : `<h2 lang="en">${sentence}</h2>
+      ${guidance ? `<p>${esc(guidance)}</p>` : ''}`}
+      ${answer ? `<div class="quiz-answered"><p id="quiz-feedback" role="status">${answer.correct ? '<b class="correct">정답이에요!</b>' : `<b class="wrong">정답 · ${esc(expected)}</b>`}</p>
         <button class="primary" id="quiz-next">${last ? '결과 보기' : '다음 문제'}</button></div>`
-      : `<form id="quiz-form"><input id="quiz-answer" aria-label="영어 단어 입력" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="영어 단어 입력" required><button class="primary">정답 확인</button></form>`}
+      : `<form id="quiz-form"><input id="quiz-answer" lang="${isMeaning ? 'ko' : 'en'}" aria-label="${inputLabel}" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${inputLabel}" required><button class="primary">정답 확인</button></form>`}
     </section>`);
   if (answer) {
     const next = app.querySelector('#quiz-next');
@@ -510,11 +523,14 @@ function quiz() {
   }
   const input = app.querySelector('#quiz-answer');
   const form = app.querySelector('#quiz-form');
+  let composing = false;
+  input.addEventListener('compositionstart', () => { composing = true; });
+  input.addEventListener('compositionend', () => { composing = false; });
   form.addEventListener('submit', event => {
     event.preventDefault();
-    const typed = normalizeEnglishAnswer(input.value);
-    if (!typed || quizAnswers[quizIndex] || !form.isConnected) return;
-    const correct = typed === normalizeEnglishAnswer(word.english);
+    const typed = input.value.trim();
+    if (!typed || composing || quizAnswers[quizIndex] || !form.isConnected) return;
+    const correct = matchesContextAnswer(typed, word, direction);
     quizAnswers[quizIndex] = { correct };
     state.words = state.words.map(item => item.id === word.id ? {
       ...(isWeakQuiz && correct ? retireWeakQuizExample(item, example) : item),
@@ -535,7 +551,7 @@ function saveSession() {
   const isWeakQuiz = sessionKind === 'weak-quiz';
   state.sessions.push({
     id: crypto.randomUUID(), date: new Date().toISOString(), type: sessionKind,
-    direction: sessionKind === 'typing' ? typingDirection : null,
+    direction: sessionKind === 'typing' ? typingDirection : isWeakQuiz ? weakQuizDirection : null,
     total: isWeakQuiz ? quizQueue.length : sessionResults.length,
     correct: isWeakQuiz ? quizCorrect : sessionResults.filter(item => item.correct ?? item.grade === 'good').length,
     quizTotal: quizQueue.length, quizCorrect,
@@ -551,7 +567,7 @@ function result() {
   const total = isWeakQuiz ? quizQueue.length : sessionResults.length;
   const good = isWeakQuiz ? quizCorrect : sessionResults.filter(item => item.correct ?? item.grade === 'good').length;
   const typingTitle = { spelling: '영단어 타이핑 학습을 마쳤어요', 'copy-meaning': '한글 뜻 따라 치기를 마쳤어요', meaning: '뜻 타이핑 학습을 마쳤어요' };
-  const titles = { 'weak-quiz': '오답 빈칸 퀴즈를 마쳤어요', weak: '틀린 단어 복습을 마쳤어요', typing: typingTitle[typingDirection], coach: '코치가 추천한 학습을 마쳤어요' };
+  const titles = { 'weak-quiz': `${weakQuizName(weakQuizDirection)}를 마쳤어요`, weak: '틀린 단어 복습을 마쳤어요', typing: typingTitle[typingDirection], coach: '코치가 추천한 학습을 마쳤어요' };
   const times = sessionResults.map(item => item.responseMs).filter(Number.isFinite);
   const average = times.length ? (times.reduce((sum, value) => sum + value, 0) / times.length / 1000).toFixed(1) : null;
   const accuracies = sessionResults.map(item => item.accuracy).filter(Number.isFinite);
@@ -629,6 +645,7 @@ async function applySession(event, session) {
   configureStore(id, getAuthSession); syncInProgress = null;
   state = loadState(); route = 'home'; pendingRows = []; pendingFile = null;
   queue = []; sessionResults = []; quizQueue = []; quizAnswers = []; typingQueue = []; typingPreview = [];
+  weakQuizDirection = 'meaning';
   activeIndex = 0; quizIndex = 0; typingIndex = 0; typingPreviewIndex = 0;
   typingAttempts = new Map(); typingFeedback = null; revealed = false; spokenStudyWordId = null;
   globalThis.speechSynthesis?.cancel(); render();

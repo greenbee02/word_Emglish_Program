@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeContextQuestion, makeWeakQuizQuestion, retireWeakQuizExample, weakQuizQuestions } from '../src/context-quiz.js';
+import { makeContextQuestion, makeWeakQuizQuestion, matchesContextAnswer, retireWeakQuizExample, weakQuizQuestions } from '../src/context-quiz.js';
 
 test('빈칸은 숙어 전체를 가리고 같은 예문에 반복된 정답도 숨긴다', () => {
   const question = makeContextQuestion({
@@ -10,6 +10,18 @@ test('빈칸은 숙어 전체를 가리고 같은 예문에 반복된 정답도 
   });
   assert.equal(question.blank, 'Please ________ today and ________ tomorrow.');
   assert.equal(question.hint, '오늘과 내일 후속 확인 (________)해 주세요.');
+  assert.deepEqual(question.exampleParts, ['Please ', 'FOLLOW  UP', ' today and ', 'follow up', ' tomorrow.']);
+});
+
+test('한글 뜻 모드는 여러 뜻, 한 글자 뜻, 기본 어미 차이를 채점하고 영어 모드는 단어를 채점한다', () => {
+  const word = { english: 'reliable', meaning: '믿을 만한, 신뢰하는 reliable service' };
+  assert.equal(matchesContextAnswer('믿을만한', word, 'meaning'), true);
+  assert.equal(matchesContextAnswer('신뢰하다', word, 'meaning'), true);
+  assert.equal(matchesContextAnswer('reliable', word, 'meaning'), false);
+  assert.equal(matchesContextAnswer('불안한', word, 'meaning'), false);
+  assert.equal(matchesContextAnswer('책', { english: 'book', meaning: '책, 예약하다' }, 'meaning'), true);
+  assert.equal(matchesContextAnswer('Reliable', word, 'spelling'), true);
+  assert.equal(matchesContextAnswer('믿을 만한', word, 'spelling'), false);
 });
 
 test('다른 단어의 일부로만 나온 경우에는 출제하지 않는다', () => {

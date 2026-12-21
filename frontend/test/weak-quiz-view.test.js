@@ -65,6 +65,35 @@ test('오답 횟수별로 10개 넘게 선택하고 그룹 안에서 개별 선�
   }
 });
 
+test('한글 뜻이 없는 단어가 영어 입력 모드에서는 출제된다', async () => {
+  const window = new Window();
+  const root = window.document.body;
+  const englishOnly = { ...saved, meaning: 'verify' };
+  const close = openWeakQuizDialog(root, {
+    words: [englishOnly],
+    start: (selected, direction) => {
+      assert.equal(selected[0].word, englishOnly);
+      assert.equal(direction, 'spelling');
+      return true;
+    },
+  });
+  try {
+    const direction = root.querySelector('[name=direction]');
+    const word = root.querySelector('[name=word]');
+    assert.equal(direction.value, 'meaning');
+    assert.equal(word.disabled, true);
+    direction.value = 'spelling';
+    direction.dispatchEvent(new window.Event('change'));
+    assert.equal(word.disabled, false);
+    word.click();
+    root.querySelector('form').requestSubmit();
+    assert.equal(root.querySelector('dialog'), null);
+  } finally {
+    close();
+    await window.happyDOM.abort();
+  }
+});
+
 test('AI 사용 한도가 반환되면 다음 요청을 보내지 않고 준비된 문제로 시작할 수 있다', async () => {
   const window = new Window();
   const root = window.document.body;
